@@ -21,3 +21,9 @@
 - 工件解锁不再无条件 upsert `active_products`：只有产品原本就在当前在制表中时才同步更新；已因 FAIL/LOCK/END 下线的工件解锁后仍保持不在制，只更新工件锁状态和 ProductFlow 历史。新增 `active_product_repo.get_active()` 精确查询。
 
 - `product_flow_store.create_inbound()` 对已有 `product_overview.barcode` 改为更新而非重复插入，修复解锁后重新入站触发唯一索引 500。回归覆盖“失败下线 → 解锁 → 重新入站”。全量测试 136 passed。
+
+UI 解锁数据链路：`GET /api/ui/workpieces/locked` 现在合并 ProductFlow `workpieces` 工件锁与 `product_overview.board_status='lock'` 流转锁；两类锁定都可执行解锁，并写 `unlock_logs` + `product_route_log`。`GET /api/ui/product/active-products` 读取 `ProductFlow.db.active_products`，不再读取 `mes.db`。
+
+GET /api/ui/product/flow-details 现在使用 barcode 查询参数（原 flow_table 已删除），返回字段不含 flow_table。
+
+V1.3 测试终态（isfinalreport=true 且 LOCK/FINAL）现在只释放条码对应的当前在制工件；同载具其他工件不受影响。手动载具解绑仍然是整盘动作。

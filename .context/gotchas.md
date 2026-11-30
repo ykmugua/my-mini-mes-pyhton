@@ -293,3 +293,13 @@ SQLAlchemy 2.1.8 中 `Insert.on_conflict_do_update()` 不再接受 `constraint=`
 - `x-device-sn` 是设备 SN，与 V1.3 请求体 `station` 一致；不要把请求头设置成 barcode。
 - 托盘解绑/扫码解绑以 `mes.db.active_products` 判断当前占用；ProductFlow 历史写一条 `托盘解绑`，当前在制删除，测试报告不清。
 - `station_summary` 缺失不能再把卡片置为禁用；统计数据必须来自 TestReport.db。
+
+- 工位操作台同一载具再次扫描时必须重新开启输入批次：移除 `_handle_tray_change()` 中 `INBOUND_TRAY_KEY == actual_traycode` 的提前 return，避免上一批 `submitted=True` 把条码输入框继续锁定。扫描后重新读取 `active_products` 占用与空槽。
+
+- 工位操作台同一载具重扫仍无法输入的另一处原因：入站成功后载具输入框仍保留原值，扫描同一个载具时值未变化，Streamlit `on_change` 不触发。修复为整批入站成功后清空 `workbench_inbound_tray_input`；随后同一载具扫描会触发新批次、重置 submitted 并重新读取 active_products。
+
+SQLite 同库事务组合不要在已开启写事务时再打开第二条连接：会报 `database is locked`。`product_flow_store` 和 `report_details_store` 的写函数现在支持传入同一个 `Conn`/底层连接，station workbench、unlock、V1.3 报告写入都复用同一事务。另：SQLite 不允许 DROP `sqlite_sequence`，重置自增应 `DELETE FROM sqlite_sequence`。
+
+SQLite 结构重建注意：CREATE TABLE IF NOT EXISTS 不会修复已有表的旧列；列顺序/字段变化需显式 PRAGMA table_info 检测、DROP/CREATE 并回填。SQLite 不允许 DROP sqlite_sequence，使用 DELETE FROM sqlite_sequence。
+
+Streamlit st.dataframe 的 selection 状态是只读的，列表筛选变短后旧索引可能越界。修复方式不是重置 widget key，而是在用索引取行前做 isinstance(int) 与 0 <= idx < len(current_rows) 校验。工位操作台在制产品与产品查询总览已统一处理；新增回归测试覆盖筛选后旧选择索引。全量测试 140 passed。

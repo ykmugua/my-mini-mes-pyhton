@@ -15,3 +15,19 @@
 - 回归测试新增“失败终态下线后解锁不重新出现在在制产品”；全量测试 136 passed。
 
 - 解锁页支持选择锁定产品和解锁后工序；提供“执行解锁”和“解锁并重新入站”。普通解锁不会重新插入 active_products；重新入站复用手动入站接口。全量测试 136 passed。
+
+- GLOSSARY 新增“已锁定工件”，避免使用“锁定产品/被锁定的产品”。全量测试 136 passed。
+
+- 更新测试后全量 136 passed，覆盖产品/载具结束当前在制后 ProductFlow 总览与 F_* 仍可查询。
+
+- GLOSSARY 新增“载具占用”：载具在 `active_products` 中有在制工件或占用仓位时为准；整盘无在制记录才空闲。回归测试 137 passed。
+
+- 回归测试更新：入站成功后载具输入框应为空，重扫同载具可重新启用条码输入。全量 137 passed。
+
+- 当前 ProductFlowV2 迁移结果：overview 16、route 94、lock 29；全量 137 passed。
+
+完成三库拆分与生产库迁移：备份目录 `data/backup_pre_final_split_20261130/`；`mes.db` 已移除流转/测试分组表；`ProductFlow.db` 现有 active 2、workpieces 3、unlock_logs 1、overview 16、route 94、lock 29；`TestReport.db` 现有 test_reports 3、test_results 3、station_summary 2。删除 `ProductFlowV2.db` 后 8000/8501 已重启；新增分库回归测试，全量 139 passed。
+
+完成 F_* 兼容清理：生产库 F_* 表 0 张，flow_table 列 0 个，product_route_log 103 条，product_lock_log 31 条，product_overview 16 条；全量测试 139 passed。
+
+完成多载荷单件释放修复，全量测试 140 passed，8000/8501 已重启。

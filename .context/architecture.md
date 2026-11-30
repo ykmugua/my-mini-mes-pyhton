@@ -780,3 +780,16 @@
 - 工件解锁页改为锁定产品列表，字段与在制产品一致（barcode/componentcode/process_code/traycode/tray_slot/board_status/current_step/next_step/last_report_device/last_report_note/updated_at，并显示 lock_reason）。`services.list_locked_workpieces()` 合并 workpieces、active_products、product_overview 上下文。
 
 - 解锁页锁定产品列表通过 `services.list_locked_workpieces()` 合并 workpieces、active_products、product_overview，展示在制产品同款字段；支持目标工序、执行解锁、解锁并重新入站。
+
+- 工件解锁页最终交互：`已锁定工件`列表使用单选行，选中后显示目标工序和解锁操作；提供 `执行解锁` 与 `解锁并重新入站`，普通解锁不重新插入 active_products。
+
+- 产品查询/追溯数据改为运行期不可物理删除：`ProductFlow.product_overview`、每产品 `F_*` 流转表、`TestReport.db` 报告/明细保留。`mes.db.active_products` 是唯一可变当前在制表；结束在制只删除 active_products 行并追加流转事件。`delete_product`/`delete_tray` 已改为结束当前流转，不再 DROP/DELETE ProductFlow；修复接口也不再删除历史事件。
+
+- ProductFlow 数据库升级：新运行库改为 `data/ProductFlowV2.db`，包含 `product_overview`、`product_route_log`、`product_lock_log`、`product_audit_meta`，不再创建逐产品 `F_*` 表。旧 `data/ProductFlow.db` 仅用于一次性迁移，运行期不读写。迁移会上行导入总览与 F_* 历史，回填统一日志后丢弃新库中的临时 F_* 表。
+
+2026-11-30 最终三库边界：`data/mes.db` 只放 MES 配置/主数据/程序绑定/变量/设备心跳；`data/ProductFlow.db` 放 `active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log`、`product_audit_meta`；`data/TestReport.db` 放 `test_reports`、`test_results`、`station_summary`、`station_fail_detail` 及 `report_index_*` / `SN_*` 表。运行期不再使用 `ProductFlowV2.db`，该文件已删除。UI 仍只能经 FastAPI 访问 repositories；工序主数据来自 `mes.db`，在制/解锁数据来自 `ProductFlow.db`，测试报告来自 `TestReport.db`。
+- **关联**：[ARCH-DB-SPLIT]
+
+2026-11-30 移除 F_* 兼容：ProductFlow.db 已删除所有 F_ 物理表和 product_audit_meta；product_route_log/product_lock_log 的 flow_table 字段也已移除，统一按 barcode 关联和查询。UI/API 的流转明细接口由 flow_table 参数改为 barcode 参数；启动 init_schema 会自动重建旧日志表结构并保留数据。迁移前备份在 data/backup_pre_remove_f_tables_20261130/。全量测试 139 passed，8000/8501 已重启。
+
+2026-11-30 载具多载荷终态释放：测试终态不再调用整盘 unbind_tray，改为 station_workbench.release_workpiece 只释放上报条码所在工件；同一载具其他工件继续在制并保持绑定。product_overview 的终态清载具逻辑也改为只按 barcode 更新当前工件，不再按 traycode 清整盘。流转事件新增“工件释放/测试终态自动释放”，并归类为 OFFLINE。术语表新增“工件释放”，与整盘“载具解绑”区分。回归测试覆盖一块失败不影响另一块。全量测试 140 passed。
