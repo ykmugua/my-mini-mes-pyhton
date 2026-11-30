@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import delete, select
 
 from .. import engine
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import Conn, rows_to_dicts, with_read_conn, with_report_read_conn
 
 u = engine.upstream_devices
 
@@ -60,7 +60,8 @@ def has_trusted_pass(conn: Conn, *, workpiece: str, device_id: str, product: str
         )
         .limit(1)
     )
-    return int(conn.execute(stmt).fetchone()[0]) > 0
+    with with_report_read_conn() as report_conn:
+        return int(report_conn.execute(stmt).fetchone()[0]) > 0
 
 
 def list_devices(conn: Conn | None = None) -> list[str]:
@@ -71,9 +72,15 @@ def list_devices(conn: Conn | None = None) -> list[str]:
     from sqlalchemy import union_all
 
     q1 = select(engine.program_bindings.c.device_id)
-    q2 = select(engine.test_results.c.device_id)
     q3 = select(u.c.device_id)
     q4 = select(u.c.upstream_device_id)
     from sqlalchemy import text
-    stmt = union_all(q1, q2, q3, q4).order_by(text('1'))
-    return [str(row[0]) for row in conn.execute(stmt).fetchall()]
+    stmt = union_all(q1, q3, q4).order_by(text('1'))
+    devices = {str(row[0]) for row in conn.execute(stmt).fetchall()}
+    with with_report_read_conn() as report_conn:
+        devices.update(
+            str(row[0]) for row in report_conn.execute(
+                select(engine.test_results.c.device_id)
+            ).fetchall()
+        )
+    return sorted(devices)

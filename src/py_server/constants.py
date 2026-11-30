@@ -55,7 +55,6 @@ PRODUCT_OVERVIEW_COLUMNS = (
     "last_report_device",
     "last_report_note",
     "updated_at",
-    "flow_table",
 )
 
 FLOW_DETAIL_COLUMNS = (

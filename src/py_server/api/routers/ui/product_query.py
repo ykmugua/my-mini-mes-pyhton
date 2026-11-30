@@ -149,14 +149,14 @@ def ui_list_active_products(
     barcode: str | None = Query(default=None),
     traycode: str | None = Query(default=None),
 ) -> list[dict]:
-    """列出 mes.db 中维护的当前在制产品。"""
+    """列出 ProductFlow.db 中维护的当前在制产品。"""
     return active_product_repo.list_active(barcode=barcode, traycode=traycode)
 
 
 @router.get("/api/ui/product/flow-details")
-def ui_product_flow_details(flow_table: str = Query(min_length=3)) -> list[dict]:
+def ui_product_flow_details(barcode: str = Query(min_length=1)) -> list[dict]:
     """执行 ui_product_flow_details。"""
-    return product_flow_store.list_flow(flow_table)
+    return product_flow_store.list_flow(barcode)
 
 
 @router.delete("/api/ui/product/flow")

@@ -55,6 +55,19 @@ def test_interlock_unlock_from_page(seeded):
     at = _run(UI_DIR / "interlock_app.py")
     locked_before = services.list_locked_workpieces()
     assert locked_before
+    at.session_state["locked_workpieces_table"] = {"selection": {"rows": [0]}}
+    at.run()
+    assert not at.exception, [str(item.value) for item in at.exception]
+    locked_frame = at.dataframe(key="locked_workpieces_table").value
+    assert list(locked_frame.columns)[:7] == [
+        "barcode",
+        "componentcode",
+        "process_code",
+        "traycode",
+        "tray_slot",
+        "board_status",
+        "current_step",
+    ]
     at.text_input(key="unlock_operator").input("测试员")
     at.text_input(key="unlock_reason").input("返修后复测确认放行")
     at.checkbox(key="unlock_confirm").check()

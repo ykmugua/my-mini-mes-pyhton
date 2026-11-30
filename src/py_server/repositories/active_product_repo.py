@@ -1,4 +1,4 @@
-"""当前在制产品表（mes.db）的读写。
+"""当前在制产品表（ProductFlow.db）的读写。
 
 该表只维护当前产线上的在制产品；产品流转历史仍由 ProductFlow.db 保存。
 """
@@ -11,7 +11,12 @@ from sqlalchemy import delete, select
 
 from .. import db, engine as eg
 from ..constants import is_missing_traycode
-from .base import Conn, rows_to_dicts, with_conn, with_read_conn
+from .base import (
+    Conn,
+    rows_to_dicts,
+    with_product_flow_conn,
+    with_product_flow_read_conn,
+)
 
 
 def _active():
@@ -34,7 +39,6 @@ def upsert(row: dict[str, Any], *, conn: Conn | None = None) -> None:
         "next_step": str(row.get("next_step") or ""),
         "last_report_device": str(row.get("last_report_device") or ""),
         "last_report_note": str(row.get("last_report_note") or ""),
-        "flow_table": str(row.get("flow_table") or ""),
         "updated_at": str(row.get("updated_at") or db.utc_now_iso()),
     }
     if not values["barcode"]:
@@ -53,7 +57,7 @@ def upsert(row: dict[str, Any], *, conn: Conn | None = None) -> None:
                 .values(**{k: v for k, v in values.items() if k != "barcode"})
             )
         return
-    with with_conn() as own_conn:
+    with with_product_flow_conn() as own_conn:
         upsert(row, conn=own_conn)
 
 
@@ -73,7 +77,7 @@ def list_active(
     stmt = stmt.order_by(table.c.updated_at.desc())
     if conn is not None:
         return rows_to_dicts(conn.execute(stmt).fetchall())
-    with with_read_conn() as own_conn:
+    with with_product_flow_read_conn() as own_conn:
         return list_active(barcode=barcode, traycode=traycode, conn=own_conn)
 
 
@@ -84,7 +88,7 @@ def get_active(barcode: str, *, conn: Conn | None = None) -> dict | None:
     if conn is not None:
         row = conn.execute(stmt).fetchone()
         return dict(row) if row is not None else None
-    with with_read_conn() as own_conn:
+    with with_product_flow_read_conn() as own_conn:
         return get_active(barcode, conn=own_conn)
 
 
@@ -96,7 +100,7 @@ def delete_barcodes(barcodes: list[str], *, conn: Conn | None = None) -> int:
     stmt = delete(table).where(table.c.barcode.in_([str(code) for code in barcodes]))
     if conn is not None:
         return int(getattr(conn.execute(stmt), "rowcount", 0) or 0)
-    with with_conn() as own_conn:
+    with with_product_flow_conn() as own_conn:
         return delete_barcodes(barcodes, conn=own_conn)
 
 
@@ -109,5 +113,5 @@ def delete_tray(traycode: str, *, conn: Conn | None = None) -> list[dict]:
         ).fetchall())
         conn.execute(delete(table).where(table.c.traycode == traycode))
         return rows
-    with with_conn() as own_conn:
+    with with_product_flow_conn() as own_conn:
         return delete_tray(traycode, conn=own_conn)

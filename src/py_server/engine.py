@@ -96,7 +96,7 @@ workpieces = Table(
 )
 Index("idx_workpieces_locked", workpieces.c.lock_reason, workpieces.c.locked_at)
 
-# 当前在制产品表：只维护当前产线在制/在托盘上的产品；历史仍由 ProductFlow.db 保存。
+# 当前在制产品表：只维护当前产线在制/在托盘上的产品；历史由 ProductFlow.db 保存。
 active_products = Table(
     "active_products",
     metadata,
@@ -110,7 +110,6 @@ active_products = Table(
     Column("next_step", Text, nullable=False, default="", server_default=""),
     Column("last_report_device", Text, nullable=False, default="", server_default=""),
     Column("last_report_note", Text, nullable=False, default="", server_default=""),
-    Column("flow_table", Text, nullable=False, default="", server_default=""),
     Column("created_at", Text, nullable=False),
     Column("updated_at", Text, nullable=False),
 )
@@ -361,6 +360,16 @@ device_heartbeats = Table(
     Column("updated_at", Integer, nullable=False),
 )
 
+# 三库拆分：流转数据、测试数据分别落到独立 metadata。
+product_flow_metadata = MetaData()
+report_metadata = MetaData()
+for _table in (workpieces, active_products, unlock_logs):
+    _table.to_metadata(product_flow_metadata)
+    metadata.remove(_table)
+for _table in (test_results, test_reports, station_summary, station_fail_detail):
+    _table.to_metadata(report_metadata)
+    metadata.remove(_table)
+
 _engines: dict[str, Engine] = {}
 _details_engines: dict[str, Engine] = {}
 _report_engines: dict[str, Engine] = {}
@@ -458,6 +467,8 @@ def reset_for_tests() -> None:
 def init_schema() -> None:
     """创建缺失的表，并为旧库补充新增列。"""
     metadata.create_all(get_engine())
+    product_flow_metadata.create_all(get_product_flow_engine())
+    report_metadata.create_all(get_details_engine())
     _ensure_column(
         get_engine(),
         process_step_resources,
@@ -465,10 +476,52 @@ def init_schema() -> None:
         "TEXT",
         "",
     )
-    _ensure_column(get_engine(), test_reports, "fixturecode", "TEXT", "/")
+    _ensure_column(get_details_engine(), test_reports, "fixturecode", "TEXT", "/")
     _rebuild_products_if_needed(get_engine())
     _rebuild_devices_if_needed(get_engine())
-    _rebuild_active_products_if_needed(get_engine())
+    _rebuild_active_products_if_needed(get_product_flow_engine())
+    _migrate_table_group(
+        get_engine(),
+        get_product_flow_engine(),
+        ("workpieces", "active_products", "unlock_logs"),
+    )
+    _migrate_table_group(
+        get_engine(),
+        get_details_engine(),
+        ("test_results", "test_reports", "station_summary", "station_fail_detail"),
+    )
+    from .repositories.product_flow_store import ensure_overview_table
+    ensure_overview_table()
+
+
+def _migrate_table_group(source_engine, target_engine, table_names: tuple[str, ...]) -> None:
+    """把主库中的旧分组表复制到目标库，校验后从主库移除。"""
+    from sqlalchemy import text
+
+    with source_engine.connect() as source:
+        for table_name in table_names:
+            exists = source.exec_driver_sql(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", (table_name,)
+            ).scalar()
+            if not exists:
+                continue
+            rows = [dict(row._mapping) for row in source.exec_driver_sql(
+                f'SELECT * FROM "{table_name}"'
+            ).fetchall()]
+            if not rows:
+                source.exec_driver_sql(f'DROP TABLE "{table_name}"')
+                source.commit()
+                continue
+            columns = list(rows[0].keys())
+            insert_sql = text(
+                f'INSERT OR IGNORE INTO "{table_name}" ({", ".join(columns)}) '
+                f'VALUES ({", ".join(":" + c for c in columns)})'
+            )
+            with target_engine.begin() as target:
+                for row in rows:
+                    target.execute(insert_sql, row)
+            source.exec_driver_sql(f'DROP TABLE "{table_name}"')
+            source.commit()
 
 
 def _rebuild_products_if_needed(engine) -> None:
@@ -544,7 +597,7 @@ def _rebuild_active_products_if_needed(engine) -> None:
     target_columns = [
         "barcode", "componentcode", "process_code", "traycode",
         "tray_slot", "board_status", "current_step", "next_step",
-        "last_report_device", "last_report_note", "flow_table",
+        "last_report_device", "last_report_note",
         "created_at", "updated_at",
     ]
     from . import db
@@ -568,7 +621,6 @@ def _rebuild_active_products_if_needed(engine) -> None:
                 next_step TEXT NOT NULL DEFAULT '',
                 last_report_device TEXT NOT NULL DEFAULT '',
                 last_report_note TEXT NOT NULL DEFAULT '',
-                flow_table TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (barcode)
@@ -583,10 +635,10 @@ def _rebuild_active_products_if_needed(engine) -> None:
                 INSERT INTO active_products_new
                 (barcode, componentcode, process_code, traycode, tray_slot, board_status,
                  current_step, next_step, last_report_device, last_report_note,
-                 flow_table, created_at, updated_at)
+                 created_at, updated_at)
                 VALUES (:barcode, :componentcode, :process_code, :traycode, :tray_slot, :board_status,
                         :current_step, :next_step, :last_report_device, :last_report_note,
-                        :flow_table, :created_at, :updated_at)
+                        :created_at, :updated_at)
                 """,
                 {
                     "barcode": row.get("barcode") or "",
@@ -599,7 +651,6 @@ def _rebuild_active_products_if_needed(engine) -> None:
                     "next_step": row.get("next_step") or "",
                     "last_report_device": row.get("last_report_device") or "",
                     "last_report_note": row.get("last_report_note") or "",
-                    "flow_table": row.get("flow_table") or "",
                     "created_at": row.get("created_at") or db.utc_now_iso(),
                     "updated_at": row.get("updated_at") or db.utc_now_iso(),
                 },

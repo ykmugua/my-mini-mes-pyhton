@@ -7,7 +7,13 @@ from typing import Any
 from sqlalchemy import and_, select
 
 from .. import engine as eg
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import (
+    Conn,
+    rows_to_dicts,
+    with_product_flow_read_conn,
+    with_read_conn,
+    with_report_read_conn,
+)
 
 
 def list_workpieces(
@@ -25,7 +31,7 @@ def list_workpieces(
 ) -> list[dict]:
     """按条件查询工件（产品/工件码模糊/状态/时间范围）。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_product_flow_read_conn() as c:
             return list_workpieces(
                 product=product, workpiece=workpiece, device=device,
                 board_status=board_status, current_step=current_step, test_step=test_step,
@@ -60,7 +66,9 @@ def list_workpieces(
     rstmt = select(tr).order_by(tr.c.created_at.desc()).limit(limit)
     if rconds:
         rstmt = rstmt.where(and_(*rconds))
-    for report in rows_to_dicts(conn.execute(rstmt).fetchall()):
+    with with_report_read_conn() as report_conn:
+        report_rows = rows_to_dicts(report_conn.execute(rstmt).fetchall())
+    for report in report_rows:
         barcode = report["barcode"]
         if barcode in known:
             continue
@@ -120,7 +128,7 @@ def list_workpieces(
 def get_workpiece(workpiece: str, conn: Conn | None = None) -> dict | None:
     """获取workpiece。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_product_flow_read_conn() as c:
             return get_workpiece(workpiece, c)
     row = conn.execute(
         select(eg.workpieces).where(eg.workpieces.c.workpiece == workpiece)
@@ -135,7 +143,7 @@ def get_workpiece(workpiece: str, conn: Conn | None = None) -> dict | None:
 def test_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
     """按测试时间排序的测试履历。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_report_read_conn() as c:
             return test_history(workpiece, c)
     tr = eg.test_results
     stmt = (
@@ -180,7 +188,7 @@ def product_info(product_model: str, conn: Conn | None = None) -> dict | None:
 def unlock_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
     """解锁history。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_product_flow_read_conn() as c:
             return unlock_history(workpiece, c)
     lg = eg.unlock_logs
     stmt = (
@@ -194,7 +202,7 @@ def unlock_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
 def distinct_products(conn: Conn | None = None) -> list[str]:
     """执行 distinct_products。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_product_flow_read_conn() as c:
             return distinct_products(c)
     w = eg.workpieces
     rows = conn.execute(select(w.c.product).where(w.c.product.is_not(None)).distinct().order_by(w.c.product)).fetchall()
@@ -204,7 +212,7 @@ def distinct_products(conn: Conn | None = None) -> list[str]:
 def test_reports_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
     """按条码查询 V1.3 整单测试履历（主子表 JOIN，新到旧）。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_report_read_conn() as c:
             return test_reports_history(workpiece, c)
     from . import report_repo
 

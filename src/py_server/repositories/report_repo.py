@@ -39,7 +39,11 @@ def insert_report(
         raise RuntimeError("failed to get inserted report id")
     # 明细写入统一 TestReport.db；同一工序内按条码分表
     return report_details_store.insert_details(
-        report["barcode"], details, step_no=step_no, engine=report_engine
+        report["barcode"],
+        details,
+        step_no=step_no,
+        engine=report_engine,
+        conn=conn.raw,
     )
 
 

@@ -11,7 +11,13 @@ from sqlalchemy import and_, func, select
 
 from .. import engine
 from ..constants import RESULT_FAIL, RESULT_PASS
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import (
+    Conn,
+    rows_to_dicts,
+    with_product_flow_read_conn,
+    with_read_conn,
+    with_report_read_conn,
+)
 
 tr = engine.test_results
 
@@ -41,7 +47,7 @@ def _count_rows(conn: Conn, where_clause, *, with_result: bool = False) -> Any:
 def snapshot(conn: Conn | None, *, start: str, end: str, device: str | None) -> dict:
     """执行 snapshot。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_report_read_conn() as c:
             return snapshot(c, start=start, end=end, device=device)
 
     totals = _count_rows(conn, _where(start, end, device), with_result=True)
@@ -119,4 +125,7 @@ def business_data_count(conn: Conn | None = None) -> int:
     q1 = select(func.count()).select_from(b)
     q2 = select(func.count()).select_from(v)
     q3 = select(func.count()).select_from(w)
-    return int(conn.execute(q1).fetchone()[0]) + int(conn.execute(q2).fetchone()[0]) + int(conn.execute(q3).fetchone()[0])
+    mes_count = int(conn.execute(q1).fetchone()[0]) + int(conn.execute(q2).fetchone()[0])
+    with with_product_flow_read_conn() as flow_conn:
+        flow_count = int(flow_conn.execute(q3).fetchone()[0])
+    return mes_count + flow_count

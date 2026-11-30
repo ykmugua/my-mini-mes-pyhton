@@ -22,8 +22,8 @@
 
 | 数据库 | 作用 |
 | --- | --- |
-| `data/mes.db` | 主数据、程序绑定、工件、变量、看板汇总、`active_products` 当前在制表 |
-| `data/ProductFlow.db` | `product_overview` 与每产品流转历史 `F_<barcode>_<hash>` |
+| `data/mes.db` | 主数据、工艺配置、程序绑定、变量、设备心跳 |
+| `data/ProductFlow.db` | `active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log` |
 | `data/TestReport.db` | 唯一测试报告库，按工序分表 `report_index_<step>` 与 `SN_<step>_<barcode>_<hash>` |
 
 最重要的边界：
@@ -86,7 +86,7 @@
 | --- | --- | --- |
 | `config.py` | `data_dir()` / `db_path()` / `details_db_path()` / `product_flow_db_path()` | 运行期路径解析 |
 | `config.py` | `ui_api_base()` / `api_public_base()` | UI 与设备访问 FastAPI 的地址 |
-| `engine.py` | `metadata` | 所有主库表定义 |
+| `engine.py` | `metadata` | MES 配置库表定义 |
 | `engine.py` | `get_engine()` | 获取 `mes.db` Engine |
 | `engine.py` | `get_details_engine()` | 获取 `TestReport.db` Engine |
 | `engine.py` | `get_product_flow_engine()` | 获取 `ProductFlow.db` Engine |
@@ -152,8 +152,8 @@
 | `upload_test_result_v1.py` | `_duration_seconds()` | 解析测试用时 |
 | `station_workbench.py` | `manual_inbound()` | 手动入站：写 workpieces、ProductFlow、active_products |
 | `station_workbench.py` | `unbind_tray()` | 托盘解绑：写解绑历史、删除当前在制 |
-| `station_workbench.py` | `delete_product_flow()` | 删除单个产品当前流转状态 |
-| `station_workbench.py` | `delete_tray_flow()` | 删除整盘当前流转状态 |
+| `station_workbench.py` | `delete_product_flow()` | 结束单个产品当前在制，保留流转历史 |
+| `station_workbench.py` | `delete_tray_flow()` | 结束整盘当前在制，保留流转历史 |
 | `unlock_workpiece.py` | `execute()` | 解锁用例：校验、更新工件、写流转 |
 | `report_program_status.py` | `execute()` | 程序状态上报用例 |
 | `report_test_result.py` | `execute()` | 单条测试结果上报用例 |
@@ -328,12 +328,12 @@ POST /api/ui/workbench/tray-unbind
 GET /api/ui/product/workpieces
   -> services.query_workpieces()
   -> product_query_repo.list_workpieces()
-       -> 主查 mes.db.workpieces
+       -> 主查 ProductFlow.db.workpieces
        -> 合并 ProductFlow 当前态字段
        -> 合并测试报告字段
 ```
 
-所以即使托盘解绑后 `active_products` 和 `ProductFlow.product_overview` 被清掉，工件档案和测试报告仍在，产品查询仍可追溯。
+所以托盘解绑后只会移除 `active_products` 当前在制记录；`ProductFlow.product_overview`、`product_route_log` 流转历史和测试报告仍保留，产品查询继续可追溯。
 
 ---
 
@@ -358,7 +358,7 @@ GET /api/ui/product/workpieces
 建议按顺序做这几件事：
 
 1. 打开 Swagger，逐一请求 `/health`、`/api/program`、`/api/v1/test-results`、`/api/ui/master`；
-2. 在 Streamlit 页面完成一次手动入站，然后观察 `mes.db.active_products` 和 `ProductFlow.db.product_overview`；
+2. 在 Streamlit 页面完成一次手动入站，然后观察 `ProductFlow.db.active_products` 和 `ProductFlow.db.product_overview`；
 3. 用设备客户端上报一条 V1.3 数据，观察 `TestReport.db` 中 `report_index_<step>` 和 `SN_<step>_...`；
 4. 做一次托盘解绑，确认历史新增“托盘解绑”、当前在制被删除；
 5. 跑一次 `pytest`，从失败用例反推业务约束；

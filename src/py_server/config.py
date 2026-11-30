@@ -39,7 +39,7 @@ def details_db_path() -> Path:
 
 
 def product_flow_db_path() -> Path:
-    """产品流转库：ProductFlow.db。"""
+    """产品流转库：只放当前在制、流转历史和锁定历史。"""
     return _env_path("MES_PRODUCT_FLOW_DB_PATH", data_dir() / "ProductFlow.db")
 
 

@@ -1,4 +1,4 @@
-"""用例：工件解锁（mes.db 工件锁 + ProductFlow 流转锁）。"""
+"""用例：工件解锁（ProductFlow.db 工件锁 + 流转锁）。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from .. import db
 from ..domain import InvariantViolation
 from ..domain.workpiece.model import Workpiece, UnlockOutcome
 from ..repositories import active_product_repo, log_repo, product_flow_store, report_route, workpiece_repo
-from ..repositories.base import with_conn
+from ..repositories.base import with_product_flow_conn
 
 
 def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, target_step=None, note=None) -> dict:
@@ -18,13 +18,18 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
     if not confirmed:
         raise InvariantViolation("必须勾选确认后才能解锁")
 
-    # 仅当显式指定 target_step 且 mes.db 工件未锁时，才按“流转锁”处理；
-    # 否则保持原有业务规则：未锁工件不可重复解锁。
-    flow_only = (not wp.locked) and bool(target_step)
+    with with_product_flow_conn() as conn:
+        overview = product_flow_store.get_overview_by_barcode(wp.workpiece, conn=conn)
+    # ProductFlow 中的 lock 与工件锁共用列表；只有流转锁时也允许人工放行。
+    flow_only = (not wp.locked) and (
+        str((overview or {}).get("board_status") or "").lower() == "lock"
+    )
     if flow_only:
         outcome = UnlockOutcome(
             workpiece=wp.workpiece,
-            previous_lock_reason="ProductFlow lock",
+            previous_lock_reason=str(
+                (overview or {}).get("last_report_note") or "ProductFlow lock"
+            ),
             operator=operator,
             reason=reason,
             device_id=wp.current_device,
@@ -33,19 +38,19 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
     else:
         outcome = wp.unlock(operator=operator, reason=reason, confirmed=confirmed, now=now)
 
-    with with_conn() as conn:
+    with with_product_flow_conn() as conn:
+        log_repo.insert_unlock_log(
+            conn,
+            {
+                "workpiece": outcome.workpiece,
+                "operator": operator,
+                "reason": reason,
+                "device_id": wp.current_device,
+                "lock_reason": outcome.previous_lock_reason,
+                "unlocked_at": now,
+            },
+        )
         if not flow_only:
-            log_repo.insert_unlock_log(
-                conn,
-                {
-                    "workpiece": outcome.workpiece,
-                    "operator": operator,
-                    "reason": reason,
-                    "device_id": wp.current_device,
-                    "lock_reason": outcome.previous_lock_reason,
-                    "unlocked_at": now,
-                },
-            )
             workpiece_repo.unlock_workpiece_row(
                 conn,
                 workpiece=outcome.workpiece,
@@ -58,7 +63,11 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
         resolved_step = (
             str(target_step)
             if target_step
-            else str((active_row or {}).get("current_step") or "")
+            else str(
+                (active_row or {}).get("current_step")
+                or (overview or {}).get("current_step")
+                or ""
+            )
         )
 
         # 写产品流转库：手动解锁
@@ -72,6 +81,7 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
             device="手动解锁",
             note=(note or reason or "unlock"),
             changed_at=now,
+            conn=conn,
         )
         if active_row is not None:
             active_product_repo.upsert({

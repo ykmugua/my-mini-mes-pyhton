@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from .. import db, engine
 from ..constants import DEVICE_STATUS_TESTING, STATUS_FAIL_TEXT, STATUS_PASS_TEXT
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import Conn, rows_to_dicts, with_report_read_conn
 
 ss = engine.station_summary
 
@@ -16,7 +16,7 @@ ss = engine.station_summary
 def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
     """按设备编号读取汇总记录；查不到返回 None。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_report_read_conn() as c:
             return get_by_device(device_id, c)
     row = conn.execute(select(ss).where(ss.c.device_id == device_id)).fetchone()
     return dict(row) if row is not None else None
@@ -25,7 +25,7 @@ def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
 def get_all(conn: Conn | None = None) -> list[dict]:
     """获取all。"""
     if conn is None:
-        with with_read_conn() as c:
+        with with_report_read_conn() as c:
             return get_all(c)
     return rows_to_dicts(conn.execute(select(ss)).fetchall())
 
@@ -34,7 +34,7 @@ def list_fail_details(device_id: str, conn: Conn | None = None, limit: int = 50)
     from sqlalchemy import select
 
     if conn is None:
-        with with_read_conn() as c:
+        with with_report_read_conn() as c:
             return list_fail_details(device_id, c, limit)
     fd = engine.station_fail_detail
     stmt = (

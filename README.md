@@ -105,7 +105,7 @@ my-mini-mes-pyhton/
 - `domain/` 不依赖 FastAPI、Streamlit、SQLAlchemy 或 sqlite3，只保留程序可信、联锁放行、工件状态机三块纯规则；新增流程卡控默认放 services/application。
 - `repositories/` 是唯一允许写 SQL 的目录。
 - `ui/` 只通过 `client.py` 访问接口，不直接连接数据库。
-- `mes.db` 维护主数据、程序、工件、变量与当前在制产品；`ProductFlow.db` 维护当前总览和每产品流转历史；`TestReport.db` 是唯一测试报告库。
+- `mes.db` 只维护 MES 配置与主数据；`ProductFlow.db` 维护当前在制、流转历史和锁定历史；`TestReport.db` 是唯一测试报告库。
 
 ---
 
@@ -115,8 +115,8 @@ my-mini-mes-pyhton/
 
 | 文件 | 用途 |
 | --- | --- |
-| `mes.db` | 主库：主数据、程序绑定、工件状态、变量、看板汇总与 `active_products` 当前在制表 |
-| `ProductFlow.db` | 产品流转：`product_overview` 与每产品流转表 `F_<条码>_<hash>` |
+| `mes.db` | 配置库：主数据、程序绑定、变量与设备状态 |
+| `ProductFlow.db` | 产品流转库：`active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log` |
 | `TestReport.db` | **唯一测试报告库**：按工序分表 `report_index_<step_no>` 与每工序明细表 `SN_<step>_<条码>_<hash>` |
 | `programs/` | 程序文件静态目录 |
 
@@ -169,9 +169,9 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 - FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `unlock_logs`。
 - 放行顺序：设备程序可信 → 工件未锁定 → 非 FAIL → 人工放行 → 前道设备均有可信 PASS。
 - 产品托盘码：产品查询显示最后一次测试上报托盘码；当前绑定托盘在工位操作台“当前已绑定托盘”和托盘扫码解绑页展示。
-- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `active_products` 当前在制记录，并兼容清理 `ProductFlow.product_overview`；测试数据和测试报告不会删除。
+- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `ProductFlow.db.active_products` 当前在制记录；`product_overview`、`product_route_log` 和测试报告均保留，运行期禁止物理删除。
 - 工位入站按产品型号 + 工序校验允许载具型号。
-- 当前托盘占用以 `mes.db.active_products` 为准，产品流转历史以 `ProductFlow.db` 为准。
+- 当前产线占用以 `ProductFlow.db.active_products` 为准，历史流转以 `product_route_log` 为准，测试报告始终在 `TestReport.db`。
 
 ---
 

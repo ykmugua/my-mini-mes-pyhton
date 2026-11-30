@@ -6,7 +6,7 @@ import pytest
 
 from py_server import services
 from py_server import db, engine as eg, master_seed, seed
-from py_server.repositories.base import Conn, with_conn
+from py_server.repositories.base import Conn, with_conn, with_product_flow_conn
 from py_server.repositories import master_data_repo
 from py_server.repositories import active_product_repo
 
@@ -77,7 +77,7 @@ def test_legacy_empty_traycode_can_downline(client, no_tray_product):
     )
     assert inbound.status_code == 200, inbound.text
 
-    with with_conn() as conn:
+    with with_product_flow_conn() as conn:
         conn.execute(
             __import__("sqlalchemy").text(
                 "UPDATE active_products SET traycode='' WHERE barcode='NT-LEGACY-001'"

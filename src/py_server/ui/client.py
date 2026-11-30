@@ -394,9 +394,9 @@ def active_products(*, barcode: str | None = None, traycode: str | None = None) 
     return _request("GET", "/api/ui/product/active-products", params=params or None)
 
 
-def product_flow_details(flow_table: str) -> list[dict]:
+def product_flow_details(barcode: str) -> list[dict]:
     """执行 product_flow_details。"""
-    return _request("GET", "/api/ui/product/flow-details", params={"flow_table": flow_table})
+    return _request("GET", "/api/ui/product/flow-details", params={"barcode": barcode})
 
 
 def delete_product_flow(barcode: str) -> dict:

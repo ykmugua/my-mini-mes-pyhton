@@ -23,7 +23,7 @@
 | HTTP 接口 | FastAPI | 提供设备接口和 UI 数据接口，使用 Pydantic 模型校验请求 |
 | 页面 | Streamlit | 内部工具页面，使用 `st.navigation` 组织多页面 |
 | 数据访问 | SQLAlchemy Core | 只用 Core 和 `text()`，不引入 ORM 实体映射 |
-| 数据库 | SQLite（WAL） | 主库 `mes.db`、流转库 `ProductFlow.db`、报告库 `TestReport.db` |
+| 数据库 | SQLite（WAL） | 配置库 `mes.db`、流转库 `ProductFlow.db`、报告库 `TestReport.db` |
 | 测试 | pytest、AppTest | 接口测试、业务规则测试、架构约束测试、Streamlit 页面冒烟 |
 | 配置 | 环境变量 | 所有路径、地址、时区均可通过 `MES_*` 环境变量覆盖 |
 
@@ -121,7 +121,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 #### `api/routers/device/test_result.py`
 
-- `post_test_results_v1()`：V1.3 整单上报。校验请求头、构造 envelope、调用 `upload_test_result_v1.execute()`。
+- `post_test_results_v1()`：V1.3 整单上报。校验 schema、构造 envelope、调用 `upload_test_result_v1.execute()`。
 
 #### `api/routers/ui/master_data.py`
 
@@ -134,7 +134,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 #### `api/routers/ui/product_query.py`
 
-- 产品流转查询、测试报告查询、报告明细、删除入站状态、工位操作台接口都在这里。
+- 产品流转查询、测试报告查询、报告明细、结束当前在制状态、工位操作台接口都在这里。
 - 复杂查询委托给 `repositories/report_query_store.py`。
 - 业务操作委托给 `services.py`。
 
@@ -154,7 +154,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 - `report_test_result()`：校验工件码、设备、测试项、结果和时间，再写入测试结果并维护联锁状态。
 - `interlock_check()`：聚合设备可信性、工件状态、前道规则，调用 `InterlockPolicy` 得到放行结论。
 - `manual_inbound()`：校验产品、工艺、工序、载具型号、容量、占用，再创建产品流转和工件占位。
-- `delete_product_flow()` / `delete_tray_flow()`：删除入站状态；不删除测试报告。
+- `delete_product_flow()` / `delete_tray_flow()`：结束当前在制状态；不删除 ProductFlow 历史或测试报告。
 
 ### 5.4 应用层：`application/`
 
@@ -183,8 +183,8 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 #### `station_workbench.py`
 
 - `manual_inbound()`：写入工件占位与 ProductFlow 首条流转记录。
-- `unbind_tray()`：整盘解绑，写一条 `托盘解绑` 流转历史，删除 `active_products` 当前在制记录，并兼容清理 ProductFlow 总览。
-- `delete_product_flow()` / `delete_tray_flow()`：删除入站状态，并清理无测试数据的工件占位；测试数据保留。
+- `unbind_tray()`：整盘解绑，写一条 `托盘解绑` 流转历史，删除 `active_products` 当前在制记录；ProductFlow 总览和流转表保留。
+- `delete_product_flow()` / `delete_tray_flow()`：结束当前在制状态；不删除 ProductFlow、工件档案或测试数据。
 
 ### 5.5 领域层：`domain/`
 
@@ -213,13 +213,13 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 - `get_workpiece()`：查询工件主记录。
 - `insert_workpiece_ignore()`：入站时幂等插入工件占位。
-- `delete_workpiece_if_no_tests()`：仅当没有测试结果和报告时删除工件占位，保证删除入站状态不会误删测试数据。
+- `delete_workpiece_if_no_tests()`：历史兼容函数；新的结束在制流程不再调用它，产品查询档案保持留存。
 - `lock_workpiece()` / `fail_workpiece()` / `pass_workpiece()`：更新工件状态。
 
 #### `product_flow_store.py`
 
 - `product_overview`：当前入线状态总览。
-- `F_<barcode>_<hash>`：每产品一张流转历史表。
+- `product_route_log`：唯一的每产品流转历史，不再创建 `F_*` 物理表。
 - `list_overview()`：按条码/组件/托盘/状态/工序筛选当前状态。
 - `create_inbound()`：创建入站状态与首条流转。
 - `unbind_tray()`：整盘解绑。
@@ -300,26 +300,31 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 ### `mes.db`
 
-主库，保存：
+配置库，保存：
 
 - 主数据：`steps`、`devices`、`trays`、`products`、`processes`、`process_routes`、`process_step_resources`；
 - 程序：`programs`、`program_versions`、`program_bindings`、拉取/状态日志；
-- 测试：`test_results`、`test_reports`；
-- 工件：`workpieces`、`unlock_logs`；
 - 变量：`variables`、`variable_logs`；
-- 看板：`station_summary`、`station_fail_detail`；当前在制：`active_products`。
+- 设备状态：`device_heartbeats`。
 
 ### `ProductFlow.db`
 
-- `product_overview`：ProductFlow 当前入线状态（历史兼容）；
-- `F_<barcode>_<hash>`：每产品流转历史；
+- `active_products`：当前产线上的在制工件；
+- `workpieces`：工件档案与工件级锁定状态；
+- `unlock_logs`：人工解锁留痕；
+- `product_overview`：产品流转当前总览；
+- `product_route_log`：统一产品流转事件历史；
+- `product_lock_log`：产品锁定/解锁事件历史；
+- 不创建逐产品流转表，所有历史统一写 `product_route_log`；
 - 状态：`normal`、`lock`、`final`；
 - 终端下站：`LOCK`、`END`。
 
 ### `TestReport.db`
 
-统一测试报告库，按工序分表：
+统一测试报告库，保存测试主表、测试结果和看板汇总，并按工序分表：
 
+- `test_reports`、`test_results`：整单报告与单条测试结果；
+- `station_summary`、`station_fail_detail`：设备卡片统计与失败明细；
 - `report_index_1`、`report_index_2`、……：每工序一张总览；
 - `SN_<step>_<barcode>_<hash>`：每工序每条码一张明细；
 
@@ -384,14 +389,14 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 ```text
 POST /api/v1/test-results
-  └─ test_result router：请求头 + schema 校验
+  └─ test_result router：schema 校验
       └─ upload_test_result_v1.execute()
           ├─ request_id 幂等
           ├─ 每条明细调用单条上报（可信性/联锁）
           ├─ 写 test_reports
           ├─ 写 TestReport.db: SN_<step>_... 明细表
           ├─ 写 TestReport.db: report_index_<step> 工序总览
-          ├─ 写 ProductFlow.db 当前状态和历史明细，并同步 mes.db.active_products
+          ├─ 写 ProductFlow.db 当前状态和历史明细，并同步 ProductFlow.db.active_products
           └─ 更新 station_summary / station_fail_detail
 ```
 
@@ -406,21 +411,24 @@ POST /api/ui/workbench/inbound
       ├─ 托盘容量与占用校验
       ├─ ProductFlow 当前状态校验
       └─ station_workbench.manual_inbound()
-          ├─ mes.db.workpieces 插入占位
+          ├─ ProductFlow.db.workpieces 插入占位
+          ├─ ProductFlow.db.active_products 写在制记录
           └─ ProductFlow.db 写总览与首条流转
 ```
 
-### 8.3 删除入站状态
+### 8.3 结束当前在制状态
 
 ```text
 DELETE /api/ui/product/flow 或 /tray-flow
   └─ services.delete_product_flow/delete_tray_flow
       └─ station_workbench.delete_*()
-          ├─ 删除 ProductFlow 总览和流转表
-          └─ 仅当无测试结果、无测试报告时删除 workpieces 占位
+          ├─ 追加解绑/下线流转事件
+          ├─ 保留 ProductFlow 总览与统一流转日志
+          ├─ 仅删除 active_products 当前在制记录
+          └─ 保留 ProductFlow.workpieces 档案和 TestReport 数据
 ```
 
-测试数据和报告不会被删除。
+运行期禁止物理删除产品查询和流转历史；ProductFlow 与 TestReport 数据不会被删除。
 
 ---
 
@@ -456,9 +464,9 @@ DELETE /api/ui/product/flow 或 /tray-flow
 
 - 设备接口与 V1.3 上报；
 - 程序可信性、联锁与解锁；
-- ProductFlow 入站/解绑/删除；
+- ProductFlow 入站/解绑/结束在制；
 - 测试报告查询与工序隔离；
 - 页面 AppTest 冒烟；
 - 架构约束测试（domain 无框架依赖、UI 不直连数据库、注册页复用公共逻辑）。
 
-最近一次全量测试：`109 passed`。
+最近一次全量测试：`136 passed`。

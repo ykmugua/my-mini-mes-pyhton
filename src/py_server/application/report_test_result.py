@@ -10,7 +10,7 @@ from ..domain.trust.binding import Binding
 from ..domain.trust.policy import ProgramTrustPolicy
 from ..domain.workpiece.model import WorkpieceStatus
 from ..repositories import binding_repo, workpiece_repo
-from ..repositories.base import with_conn
+from ..repositories.base import with_product_flow_conn, with_read_conn, with_report_conn
 
 
 def evaluate_trust(
@@ -80,8 +80,12 @@ def execute(
     ConflictError,
 ) -> dict:
     """事务：幂等检查 → 可信性判定 → 工件状态变更 → 写 test_results。"""
-    with with_conn() as conn:
-        existing_wp = workpiece_repo.get_workpiece(conn, workpiece)
+    with (
+        with_product_flow_conn() as flow_conn,
+        with_report_conn() as report_conn,
+        with_read_conn() as mes_conn,
+    ):
+        existing_wp = workpiece_repo.get_workpiece(flow_conn, workpiece)
         requested_product = str(product).strip() if product else ""
         if (
             existing_wp
@@ -95,21 +99,21 @@ def execute(
             )
 
         workpiece_repo.insert_workpiece_ignore(
-            conn, workpiece=workpiece, product=product or None, now=now
+            flow_conn, workpiece=workpiece, product=product or None, now=now
         )
-        wp = workpiece_repo.get_workpiece(conn, workpiece)
+        wp = workpiece_repo.get_workpiece(flow_conn, workpiece)
         # 解析产品（工件自带产品优先，其次显式入参，最后设备唯一绑定）
         resolved_product = requested_product or (wp["product"] if wp else "")
         if not resolved_product:
-            products = binding_repo.binding_products(conn, device_id)
+            products = binding_repo.binding_products(mes_conn, device_id)
             if len(products) == 1:
                 resolved_product = products[0]
 
         if wp and not wp["product"] and resolved_product:
-            workpiece_repo.set_workpiece_product(conn, workpiece, resolved_product, now)
+            workpiece_repo.set_workpiece_product(flow_conn, workpiece, resolved_product, now)
 
         trusted, untrusted_reason, binding = evaluate_trust(
-            conn,
+            mes_conn,
             device_id=device_id,
             product=resolved_product or None,
             reported_version=program_version,
@@ -119,7 +123,7 @@ def execute(
             resolved_product = binding["product"]
 
         rowcount = workpiece_repo.insert_test_result_ignore(
-            conn,
+            report_conn,
             {
                 "workpiece": workpiece,
                 "device_id": device_id,
@@ -139,7 +143,7 @@ def execute(
         )
         duplicate = rowcount == 0
         if duplicate:
-            row = workpiece_repo.get_test_result(conn, workpiece, device_id, test_item)
+            row = workpiece_repo.get_test_result(report_conn, workpiece, device_id, test_item)
             if row["result"] != result:
                 raise ConflictError(
                     f"工件 {workpiece} 在设备 {device_id} 的测试项 {test_item} 已记录 "
@@ -157,15 +161,15 @@ def execute(
                 "result": row["result"],
                 "trusted": bool(row["trusted"]),
                 "untrusted_reason": row["untrusted_reason"],
-                "workpiece_status": workpiece_repo.public_workpiece(conn, workpiece),
+                "workpiece_status": workpiece_repo.public_workpiece(flow_conn, workpiece),
             }
 
         # 新插入的行 id：通过查询唯一键取得（SQLAlchemy 不保证批量 insert 的 lastrowid）
-        inserted = workpiece_repo.get_test_result(conn, workpiece, device_id, test_item)
+        inserted = workpiece_repo.get_test_result(report_conn, workpiece, device_id, test_item)
         new_id = inserted["id"]
 
         # 离线补传：只入库，不覆盖更新的工件状态
-        latest = workpiece_repo.latest_tested_at(conn, workpiece, new_id)
+        latest = workpiece_repo.latest_tested_at(report_conn, workpiece, new_id)
         stale = False
         latest_dt = db.parse_ts(latest)
         if latest_dt is not None:
@@ -176,7 +180,7 @@ def execute(
             pass
         elif not trusted:
             workpiece_repo.lock_workpiece(
-                conn,
+                flow_conn,
                 workpiece=workpiece,
                 device_id=device_id,
                 reason=f"测试结果不可信（{untrusted_reason}）",
@@ -184,7 +188,7 @@ def execute(
             )
         elif result == "FAIL":
             workpiece_repo.fail_workpiece(
-                conn,
+                flow_conn,
                 workpiece=workpiece,
                 device_id=device_id,
                 reason=f"测试项 {test_item} 判定 FAIL（设备 {device_id}）",
@@ -192,7 +196,7 @@ def execute(
             )
         else:
             workpiece_repo.pass_workpiece(
-                conn, workpiece=workpiece, device_id=device_id, now=now
+                flow_conn, workpiece=workpiece, device_id=device_id, now=now
             )
 
         return {
@@ -209,5 +213,5 @@ def execute(
             "result": result,
             "trusted": trusted,
             "untrusted_reason": untrusted_reason or None,
-            "workpiece_status": workpiece_repo.public_workpiece(conn, workpiece),
+            "workpiece_status": workpiece_repo.public_workpiece(flow_conn, workpiece),
         }

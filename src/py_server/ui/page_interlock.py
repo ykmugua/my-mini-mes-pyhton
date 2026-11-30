@@ -40,26 +40,33 @@ def _locked_frame(locked: list[dict]) -> pd.DataFrame:
     )
 
 
-def _render_locked(locked: list[dict]) -> None:
-    """执行 render_locked。"""
-    st.subheader("当前锁定产品")
+def _render_locked(locked: list[dict]) -> dict | None:
+    """显示已锁定工件列表，返回单选行。"""
+    st.subheader("已锁定工件")
     if not locked:
-        st.success("当前没有锁定产品。")
-        return
-    st.dataframe(
+        st.success("当前没有锁定工件。")
+        return None
+    event = st.dataframe(
         _locked_frame(locked),
         hide_index=True,
         width="stretch",
-        alt="当前锁定产品列表",
+        alt="已锁定工件列表",
+        on_select="rerun",
+        selection_mode="single-row",
+        key="locked_workpieces_table",
     )
+    rows = event.selection.rows if hasattr(event, "selection") else []
+    if rows and isinstance(rows[0], int) and 0 <= rows[0] < len(locked):
+        return locked[rows[0]]
+    return None
 
 
-def _render_unlock(locked: list[dict]) -> None:
-    """执行 render_unlock。"""
-    st.subheader("解锁产品")
-    st.caption("选择锁定产品和解锁后工序；可直接解锁，也可解锁后按所选工序重新入站。")
-    if not locked:
-        st.caption("暂无需要解锁的产品。")
+def _render_unlock(selected: dict | None) -> None:
+    """对已选锁定工件执行解锁或解锁后重新入站。"""
+    st.subheader("工件解锁")
+    st.caption("在上方列表选择已锁定工件；可直接解锁，也可解锁后按所选工序重新入站。")
+    if selected is None:
+        st.info("请先在上方列表选择一条已锁定工件")
         return
     try:
         steps = [item for item in client.step_options() if bool(item.get("enabled", True))]
@@ -73,18 +80,11 @@ def _render_unlock(locked: list[dict]) -> None:
         f"{item['step_no']} - {item.get('step_name') or ''}".rstrip(" -"): str(item["step_no"])
         for item in steps
     }
-    labels = {
-        f"{item.get('barcode') or item.get('workpiece')} · {item.get('componentcode') or '-'} · "
-        f"{item.get('current_step') or '-'} · {item.get('lock_reason') or ''}": item
-        for item in locked
-    }
-    choice = st.selectbox(
-        "选择锁定产品",
-        list(labels),
-        key="unlock_choice",
-        disabled=not common.can_edit(),
+    barcode = str(selected.get("barcode") or selected.get("workpiece") or "")
+    st.caption(
+        f"当前选中：{barcode} · 产品型号 {selected.get('componentcode') or '-'} · "
+        f"当前工序 {selected.get('current_step') or '-'} · 锁定原因 {selected.get('lock_reason') or '-'}"
     )
-    selected = labels[choice]
     current_step = str(selected.get("current_step") or "")
     step_keys = list(step_labels)
     default_index = next(
@@ -117,7 +117,6 @@ def _render_unlock(locked: list[dict]) -> None:
         disabled=not common.can_edit(),
     )
     target_step = step_labels[target_label]
-    barcode = str(selected.get("barcode") or selected.get("workpiece") or "")
     active_now = bool(selected.get("active"))
     c1, c2 = st.columns(2)
     unlock_clicked = c1.button(
@@ -313,9 +312,9 @@ def render() -> None:
     col2.metric("前道规则", len(rules))
     col3.metric("解锁记录", len(logs))
 
-    _render_locked(locked)
+    selected_locked = _render_locked(locked)
     st.divider()
-    _render_unlock(locked)
+    _render_unlock(selected_locked)
     _render_unlock_logs()
     st.divider()
     _render_upstream_rules()

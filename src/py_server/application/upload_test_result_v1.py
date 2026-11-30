@@ -31,7 +31,12 @@ from ..repositories import (
     report_route,
     station_repo,
 )
-from ..repositories.base import with_conn
+from ..repositories.base import (
+    with_product_flow_read_conn,
+    with_read_conn,
+    with_report_conn,
+    with_report_read_conn,
+)
 
 
 class UploadValidationError(Exception):
@@ -97,7 +102,7 @@ def execute(
             raise UploadValidationError(f"明细 TestResult 不合法：{d['TestResult']}")
 
     # 幂等：主表按 request_id 查
-    with with_conn() as conn:
+    with with_report_conn() as conn:
         existing = report_repo.get_by_request_id(conn, request_id)
     if existing is not None:
         return {
@@ -117,12 +122,13 @@ def execute(
     active = None
     from ..repositories import workpiece_checkin_repo
 
-    with with_conn() as conn:
-        active = workpiece_checkin_repo.find_active_product(conn, barcode)
+    with with_product_flow_read_conn() as flow_conn:
+        active = workpiece_checkin_repo.find_active_product(flow_conn, barcode)
         process_code = str((active or {}).get("process_code") or "")
         current_step = str((active or {}).get("current_step") or "")
         if process_code and current_step:
-            route = workpiece_checkin_repo.find_process_route(conn, process_code, current_step)
+            with with_read_conn() as conn:
+                route = workpiece_checkin_repo.find_process_route(conn, process_code, current_step)
             if route is not None:
                 step_info = {
                     "step_no": current_step,
@@ -134,7 +140,7 @@ def execute(
     report_engine = eg.get_details_engine()
 
     # 复测判定：同一条码主表已有记录即为复测
-    with with_conn() as conn:
+    with with_report_conn() as conn:
         from sqlalchemy import func, select
 
         from ..engine import test_reports
@@ -190,7 +196,7 @@ def execute(
         for d in details
     ]
     detail_table = ""
-    with with_conn() as conn:
+    with with_report_conn() as conn:
         detail_table = report_repo.insert_report(
             conn, report=report, details=detail_rows, step_no=step_no, report_engine=report_engine
         )
@@ -225,7 +231,7 @@ def execute(
         effective_current_step = next_step if board_status == BOARD_NORMAL and next_step else current_step
         active_next_step = next_step
         if board_status == BOARD_NORMAL and effective_current_step:
-            with with_conn() as conn:
+            with with_read_conn() as conn:
                 next_route = workpiece_checkin_repo.find_process_route(
                     conn,
                     process_code,
@@ -256,25 +262,20 @@ def execute(
             "next_step": active_next_step,
             "last_report_device": station,
             "last_report_note": "test pass" if result == RESULT_PASS else "test fail",
-            "flow_table": product_flow_store.flow_table_name(barcode),
             "updated_at": db.utc_now_iso(),
         })
         if board_status in (BOARD_LOCK, BOARD_FINAL):
-            traycode = str((active or {}).get("traycode") or payload.get("traycode") or "")
-            if not is_missing_traycode(traycode):
-                from . import station_workbench as _station_workbench_uc
+            from . import station_workbench as _station_workbench_uc
 
-                _station_workbench_uc.unbind_tray(
-                    traycode=traycode,
-                    operator="测试终态自动解绑",
-                    now=db.utc_now_iso(),
-                )
-            else:
-                active_product_repo.delete_barcodes([barcode])
+            _station_workbench_uc.release_workpiece(
+                barcode=barcode,
+                operator="测试终态自动释放",
+                now=db.utc_now_iso(),
+            )
 
     # 维护看板汇总
     failed_items = [d["TestItem"] for d in details if d["TestResult"] == DETAIL_RESULT_FAIL]
-    with with_conn() as conn:
+    with with_report_conn() as conn:
         station_repo.apply_result(
             conn,
             device_id=device_id,

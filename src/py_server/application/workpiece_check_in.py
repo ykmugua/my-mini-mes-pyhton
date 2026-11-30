@@ -9,7 +9,7 @@ from ..domain.interlock.policy import InterlockPolicy, InterlockReason
 from ..domain.trust.verdict import TrustVerdict
 from ..domain.workpiece.model import Workpiece
 from ..repositories import workpiece_checkin_repo
-from ..repositories.base import Conn, with_read_conn
+from ..repositories.base import Conn, with_product_flow_read_conn, with_read_conn
 
 
 @dataclass(frozen=True)
@@ -51,18 +51,24 @@ def _reject(message: str) -> CheckInResult:
     return CheckInResult(False, "400", f"产品进站失败：{message}")
 
 
-def _check_interlock(conn: Conn, request: CheckInRequest, componentcode: str, stepon: str) -> str:
+def _check_interlock(
+    flow_conn: Conn,
+    mes_conn: Conn,
+    request: CheckInRequest,
+    componentcode: str,
+    stepon: str,
+) -> str:
     """复用现有锁定、FAIL 和前道放行规则；不检查当前设备程序。"""
     from ..repositories import workpiece_repo
 
-    wp_row = workpiece_repo.get_workpiece(conn, request.barcode)
+    wp_row = workpiece_repo.get_workpiece(flow_conn, request.barcode)
     workpiece = Workpiece.from_row(wp_row) if wp_row else None
-    upstreams = tuple(workpiece_checkin_repo.upstream_devices(conn, componentcode, request.station))
+    upstreams = tuple(workpiece_checkin_repo.upstream_devices(mes_conn, componentcode, request.station))
     trusted_pass = tuple(
         upstream
         for upstream in upstreams
         if workpiece_checkin_repo.has_trusted_pass(
-            conn,
+            mes_conn,
             barcode=request.barcode,
             device_id=upstream,
             componentcode=componentcode,
@@ -91,17 +97,17 @@ def _check_interlock(conn: Conn, request: CheckInRequest, componentcode: str, st
 def execute(request: CheckInRequest, *, conn: Conn | None = None) -> CheckInResult:
     """执行只读进站资格校验。"""
     if conn is not None:
-        return _execute(conn, request)
-    with with_read_conn() as own_conn:
-        return _execute(own_conn, request)
+        return _execute(conn, conn, request)
+    with with_product_flow_read_conn() as flow_conn, with_read_conn() as mes_conn:
+        return _execute(flow_conn, mes_conn, request)
 
 
-def _execute(conn: Conn, request: CheckInRequest) -> CheckInResult:
+def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckInResult:
     """在只读连接中执行全部查询。"""
-    active = workpiece_checkin_repo.find_active_product(conn, request.barcode)
+    active = workpiece_checkin_repo.find_active_product(flow_conn, request.barcode)
     componentcode = str((active or {}).get("componentcode") or "")
     if not componentcode:
-        componentcode = workpiece_checkin_repo.find_product_model(conn, request.barcode)
+        componentcode = workpiece_checkin_repo.find_product_model(flow_conn, request.barcode)
     if not active and not componentcode:
         return _reject("产品不存在")
     if active and not is_missing_traycode(request.traycode):
@@ -112,7 +118,7 @@ def _execute(conn: Conn, request: CheckInRequest) -> CheckInResult:
                 f"与请求载具 {request.traycode} 不匹配"
             )
 
-    process = workpiece_checkin_repo.find_process_for_product(conn, componentcode)
+    process = workpiece_checkin_repo.find_process_for_product(mes_conn, componentcode)
     if process is None:
         return _reject("未找到产品对应的工艺配置")
     processcode = str(process["process_code"])
@@ -120,14 +126,14 @@ def _execute(conn: Conn, request: CheckInRequest) -> CheckInResult:
     stepon = str((active or {}).get("current_step") or "")
     if not stepon:
         return _reject("缺少产品当前应执行工序")
-    if workpiece_checkin_repo.find_process_route(conn, processcode, stepon) is None:
+    if workpiece_checkin_repo.find_process_route(mes_conn, processcode, stepon) is None:
         return _reject(f"工艺 {processcode} 未配置工序 {stepon}")
 
-    resource = workpiece_checkin_repo.find_step_resource(conn, processcode, stepon)
+    resource = workpiece_checkin_repo.find_step_resource(mes_conn, processcode, stepon)
     if resource is None:
         return _reject(f"工艺 {processcode} 工序 {stepon} 的工序资源配置不存在")
 
-    device = workpiece_checkin_repo.find_device(conn, request.station)
+    device = workpiece_checkin_repo.find_device(mes_conn, request.station)
     if device is None:
         return _reject(f"当前工位 {request.station} 未注册")
     device_model = str(device.get("device_model") or "")
@@ -139,7 +145,7 @@ def _execute(conn: Conn, request: CheckInRequest) -> CheckInResult:
             f"与工序要求型号 {'/'.join(resource['device_model_set'])} 不匹配"
         )
     if resource["needle_bed_model_set"]:
-        needle_bed = workpiece_checkin_repo.find_needle_bed(conn, request.fixturecode)
+        needle_bed = workpiece_checkin_repo.find_needle_bed(mes_conn, request.fixturecode)
         if needle_bed is None:
             return _reject(f"当前治具 {request.fixturecode} 未注册")
         needle_bed_model = str(needle_bed.get("needle_bed_model") or "")
@@ -152,7 +158,7 @@ def _execute(conn: Conn, request: CheckInRequest) -> CheckInResult:
             )
 
     if resource["tray_model_set"]:
-        tray = workpiece_checkin_repo.find_tray(conn, request.traycode)
+        tray = workpiece_checkin_repo.find_tray(mes_conn, request.traycode)
         if tray is None:
             return _reject(f"当前托盘 {request.traycode} 未注册")
         tray_model = str(tray.get("tray_model") or "")
@@ -164,7 +170,7 @@ def _execute(conn: Conn, request: CheckInRequest) -> CheckInResult:
                 f"与工序要求的型号 {'/'.join(resource['tray_model_set'])} 不匹配"
             )
 
-    interlock_error = _check_interlock(conn, request, componentcode, stepon)
+    interlock_error = _check_interlock(flow_conn, mes_conn, request, componentcode, stepon)
     if interlock_error:
         return _reject(interlock_error)
     return CheckInResult(True, "200", "产品允许进站", processcode=processcode, stepon=stepon)

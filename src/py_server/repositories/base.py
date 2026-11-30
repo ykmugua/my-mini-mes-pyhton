@@ -84,6 +84,11 @@ class Conn:
         self._conn = conn
         self.lastrowid: int | None = None
 
+    @property
+    def raw(self) -> Connection:
+        """返回底层 SQLAlchemy 连接，仅供同事务仓储组合使用。"""
+        return self._conn
+
     def execute(self, statement: Any, params: Any = None):
         # 兼容测试夹具中临时构造数据的原生 SQL 字符串（生产代码只用 SQLAlchemy Core）。
         """执行 execute。"""
@@ -134,6 +139,36 @@ def with_conn() -> Iterator[Conn]:
 def with_read_conn() -> Iterator[Conn]:
     """只读连接，不显式开启事务。"""
     with engine.get_engine().connect() as raw:
+        yield Conn(raw)
+
+
+@contextmanager
+def with_product_flow_conn() -> Iterator[Conn]:
+    """产品流转库事务连接。"""
+    with engine.get_product_flow_engine().connect() as raw:
+        with raw.begin():
+            yield Conn(raw)
+
+
+@contextmanager
+def with_product_flow_read_conn() -> Iterator[Conn]:
+    """产品流转库只读连接。"""
+    with engine.get_product_flow_engine().connect() as raw:
+        yield Conn(raw)
+
+
+@contextmanager
+def with_report_conn() -> Iterator[Conn]:
+    """测试报告库事务连接。"""
+    with engine.get_details_engine().connect() as raw:
+        with raw.begin():
+            yield Conn(raw)
+
+
+@contextmanager
+def with_report_read_conn() -> Iterator[Conn]:
+    """测试报告库只读连接。"""
+    with engine.get_details_engine().connect() as raw:
         yield Conn(raw)
 
 

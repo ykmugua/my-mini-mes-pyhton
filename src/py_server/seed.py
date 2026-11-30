@@ -20,7 +20,11 @@ from urllib.parse import quote
 
 from . import config, db, master_seed, services
 from .repositories import dashboard_repo
-from .repositories.base import with_conn
+from .repositories.base import (
+    with_conn,
+    with_product_flow_conn,
+    with_report_conn,
+)
 from . import engine
 
 VARIABLES = [
@@ -59,18 +63,30 @@ def _clear_all() -> None:
     from sqlalchemy import delete
 
     from . import engine
-    from .repositories.base import with_conn
+    from .repositories.base import (
+        with_conn,
+        with_product_flow_conn,
+        with_report_conn,
+    )
 
     with with_conn() as conn:
         for table in (
             engine.program_bindings,
             engine.program_pull_logs,
             engine.program_status_logs,
-            engine.workpieces,
-            engine.unlock_logs,
-            engine.test_results,
             engine.variables,
             engine.upstream_devices,
+        ):
+            conn.execute(delete(table))
+    with with_product_flow_conn() as conn:
+        for table in (engine.workpieces, engine.unlock_logs, engine.active_products):
+            conn.execute(delete(table))
+    with with_report_conn() as conn:
+        for table in (
+            engine.test_results,
+            engine.test_reports,
+            engine.station_summary,
+            engine.station_fail_detail,
         ):
             conn.execute(delete(table))
 
@@ -101,7 +117,7 @@ def seed_test_reports() -> None:
     from . import config
     from sqlalchemy import text
     from .repositories import product_flow_store, report_repo, report_route
-    from .repositories.base import with_conn
+    from .repositories.base import with_report_conn
 
     template_path = config.PROJECT_ROOT / "docs" / "MesFormat" / "mesUploadTestDataFormat.json"
     try:
@@ -178,14 +194,14 @@ def seed_test_reports() -> None:
             report["created_at"] = t.astimezone(timezone.utc).isoformat(timespec="seconds")
             reports.append((report, details))
 
-    with with_conn() as conn:
-        from sqlalchemy import delete
+    from sqlalchemy import delete
 
-        from .engine import test_reports, workpieces
-        from .repositories import report_details_store, workpiece_repo
+    from .engine import test_reports
+    from .repositories import report_details_store, workpiece_repo
 
-        report_details_store.drop_all_tables()
-        product_flow_store.reset_all()
+    report_details_store.drop_all_tables()
+    product_flow_store.reset_all()
+    with with_report_conn() as conn:
         conn.execute(delete(test_reports))
         for report, details in reports:
             main_report = {k: v for k, v in report.items() if k != "traycode"}
@@ -200,26 +216,34 @@ def seed_test_reports() -> None:
                 ",".join(failed_steps),
                 step_no=report["step_no"],
                 details_table=detail_table,
+                conn=conn.raw,
             )
-            # 产品流转库：每个产品三次流转
-            product_flow_store.upsert_flow(
-                barcode=report["barcode"], componentcode=report["componentcode"],
-                traycode=traycode,
-                board_status=("normal" if report["result"] == "PASS" else "lock")
-                    if report["isfinalreport"] == "true" else "normal",
-                step_no=str(report["step_no"]),
-                next_step=str(step_index + 1) if step_index < len(STEP_STATIONS) else "END",
-                device=report["station"],
-                note=("test pass" if report["result"] == "PASS" else "test fail"),
-                changed_at=report["created_at"],
-            )
+
+    for report, _details in reports:
+        # 产品流转库：每个产品三次流转
+        product_flow_store.upsert_flow(
+            barcode=report["barcode"], componentcode=report["componentcode"],
+            traycode=report["traycode"],
+            board_status=("normal" if report["result"] == "PASS" else "lock")
+                if report["isfinalreport"] == "true" else "normal",
+            step_no=str(report["step_no"]),
+            next_step=(
+                str(int(report["step_no"]) + 1)
+                if int(report["step_no"]) < len(STEP_STATIONS)
+                else "END"
+            ),
+            device=report["station"],
+            note=("test pass" if report["result"] == "PASS" else "test fail"),
+            changed_at=report["created_at"],
+        )
+        with with_product_flow_conn() as conn:
             # 同步工件主表
             workpiece_repo.insert_workpiece_ignore(
                 conn, workpiece=report["barcode"], product="P-1001", now=report["created_at"]
             )
             conn.execute(
-                workpieces.update()
-                .where(workpieces.c.workpiece == report["barcode"])
+                engine.workpieces.update()
+                .where(engine.workpieces.c.workpiece == report["barcode"])
                 .values(
                     product="P-1001",
                     current_device=report["station"],
@@ -243,7 +267,7 @@ def seed_station_summary() -> None:
         "TEST-03B": ("终检机B", "通过", "SN202611170005", 77, 70, 4, 3, 30),
         "TEST-02B": ("功能测试机B", "测试中", "SN202611170006", 60, 55, 3, 2, 20),
     }
-    with with_conn() as conn:
+    with with_report_conn() as conn:
         conn.execute(engine.station_summary.delete())
         for device_id, (name, status, barcode, total, first_pass, retest, fail, seconds) in now_name.items():
             conn.execute(engine.station_summary.insert().values(

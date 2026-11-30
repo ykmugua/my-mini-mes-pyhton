@@ -41,6 +41,6 @@ flowchart LR
 测试数据和产品流转数据与主数据分离，详细约定见：
 
 - [测试报告数据库约定](../DatabaseConventions/测试报告数据库约定.md)：统一 `TestReport.db`，库内按 `report_index_<step_no>` 分工序总览，明细表 `SN_<step>_<条码>_<hash>`。
-- [产品流转数据库约定](../DatabaseConventions/产品流转数据库约定.md)：`ProductFlow.db` 维护 `product_overview` 和每产品流转历史；`mes.db.active_products` 维护当前在制产品。
+- [产品流转数据库约定](../DatabaseConventions/产品流转数据库约定.md)：`ProductFlow.db` 维护当前在制、流转历史和锁定历史；`mes.db` 只保留配置与主数据。
 
 当前代码已按上述约定实现。

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 from sqlalchemy import text
 
@@ -33,6 +35,16 @@ _OVERVIEW_TABLE_RE = re.compile(r"report_index_[A-Za-z0-9_]+")
 def _engine_for(engine=None):
     """执行 engine_for。"""
     return engine or eg.get_details_engine()
+
+
+@contextmanager
+def _write_connection(*, engine=None, conn: Any | None = None) -> Iterator[Any]:
+    """复用调用方事务；未传入连接时才自行开启 TestReport.db 事务。"""
+    if conn is not None:
+        yield conn
+        return
+    with _engine_for(engine).begin() as own_conn:
+        yield own_conn
 
 
 def safe_step_no(step_no: str | int | None) -> str:
@@ -76,39 +88,50 @@ def _overview_ddl() -> str:
     return ",\n        ".join(definitions[name] for name in OVERVIEW_COLUMNS)
 
 
-def ensure_overview_table(step_no: str | int | None, engine=None) -> str:
+def ensure_overview_table(
+    step_no: str | int | None,
+    engine=None,
+    *,
+    conn: Any | None = None,
+) -> str:
     """确保总览表存在且列顺序正确；旧结构自动重建并保留数据。"""
     table = overview_table_name(step_no)
     if not _OVERVIEW_TABLE_RE.fullmatch(table):
         raise ValueError(f"非法总览表名: {table}")
-    with _engine_for(engine).begin() as conn:
-        exists = conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=:name"), {"name": table}).scalar()
+    with _write_connection(engine=engine, conn=conn) as write_conn:
+        exists = write_conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=:name"), {"name": table}).scalar()
         if not exists:
-            conn.execute(text(f'CREATE TABLE "{table}" ({_overview_ddl()})'))
+            write_conn.execute(text(f'CREATE TABLE "{table}" ({_overview_ddl()})'))
         else:
-            cols = [row[1] for row in conn.execute(text(f'PRAGMA table_info("{table}")')).fetchall()]
+            cols = [row[1] for row in write_conn.execute(text(f'PRAGMA table_info("{table}")')).fetchall()]
             if cols != OVERVIEW_COLUMNS:
-                rows = [dict(row._mapping) for row in conn.execute(text(f'SELECT * FROM "{table}"')).fetchall()]
-                conn.execute(text(f'DROP TABLE "{table}"'))
-                conn.execute(text(f'CREATE TABLE "{table}" ({_overview_ddl()})'))
+                rows = [dict(row._mapping) for row in write_conn.execute(text(f'SELECT * FROM "{table}"')).fetchall()]
+                write_conn.execute(text(f'DROP TABLE "{table}"'))
+                write_conn.execute(text(f'CREATE TABLE "{table}" ({_overview_ddl()})'))
                 for row in rows:
                     vals = {name: row.get(name) for name in OVERVIEW_COLUMNS if name != "id"}
                     if row.get("id") is not None:
                         vals["id"] = row["id"]
                     names = ", ".join(vals)
                     ph = ", ".join(f":{name}" for name in vals)
-                    conn.execute(text(f'INSERT INTO "{table}" ({names}) VALUES ({ph})'), vals)
-        conn.execute(text(f'CREATE INDEX IF NOT EXISTS "idx_{table}_barcode" ON "{table}"(barcode)'))
+                    write_conn.execute(text(f'INSERT INTO "{table}" ({names}) VALUES ({ph})'), vals)
+        write_conn.execute(text(f'CREATE INDEX IF NOT EXISTS "idx_{table}_barcode" ON "{table}"(barcode)'))
     return table
 
 
-def ensure_table(barcode: str, *, step_no: str | int | None = None, engine=None) -> str:
+def ensure_table(
+    barcode: str,
+    *,
+    step_no: str | int | None = None,
+    engine=None,
+    conn: Any | None = None,
+) -> str:
     """确保table。"""
     table = detail_table_name(barcode, step_no)
     if not _DETAIL_TABLE_RE.fullmatch(table):
         raise ValueError(f"非法明细表名: {table}")
-    with _engine_for(engine).begin() as conn:
-        conn.execute(text(f"""
+    with _write_connection(engine=engine, conn=conn) as write_conn:
+        write_conn.execute(text(f"""
             CREATE TABLE IF NOT EXISTS "{table}" (
                 id INTEGER PRIMARY KEY,
                 TestItem TEXT NOT NULL,
@@ -125,9 +148,16 @@ def ensure_table(barcode: str, *, step_no: str | int | None = None, engine=None)
     return table
 
 
-def insert_details(barcode: str, details: list[dict], *, step_no: str | int | None = None, engine=None) -> str:
+def insert_details(
+    barcode: str,
+    details: list[dict],
+    *,
+    step_no: str | int | None = None,
+    engine=None,
+    conn: Any | None = None,
+) -> str:
     """插入details。"""
-    table = ensure_table(barcode, step_no=step_no, engine=engine)
+    table = ensure_table(barcode, step_no=step_no, engine=engine, conn=conn)
     sql = text(f"""
         INSERT INTO "{table}"
         (TestItem, TestStep, StandardValue, UpperValue, LowerValue,
@@ -135,9 +165,9 @@ def insert_details(barcode: str, details: list[dict], *, step_no: str | int | No
         VALUES (:TestItem, :TestStep, :StandardValue, :UpperValue,
                 :LowerValue, :MeasureValue, :TestResult, :TestBeginTime, :TestEndTime)
     """)
-    with _engine_for(engine).begin() as conn:
+    with _write_connection(engine=engine, conn=conn) as write_conn:
         for d in details:
-            conn.execute(sql, {k: d.get(k, "") for k in DETAIL_COLUMNS if k != "id"})
+            write_conn.execute(sql, {k: d.get(k, "") for k in DETAIL_COLUMNS if k != "id"})
     return table
 
 
@@ -148,10 +178,11 @@ def insert_overview(
     step_no: str | int | None = None,
     details_table: str | None = None,
     engine=None,
+    conn: Any | None = None,
 ) -> int:
     """插入overview。"""
     resolved_step = str(step_no if step_no is not None else report.get("step_no") or "")
-    table = ensure_overview_table(resolved_step, engine)
+    table = ensure_overview_table(resolved_step, engine, conn=conn)
     detail_table = details_table or detail_table_name(report["barcode"], resolved_step)
     if not _DETAIL_TABLE_RE.fullmatch(detail_table):
         raise ValueError(f"非法明细表名: {detail_table}")
@@ -163,8 +194,8 @@ def insert_overview(
                 :programversion, :testexecutetime, :testlongtime, :result,
                 :isfinalreport, :failed_step, :details_table)
     """)
-    with _engine_for(engine).begin() as conn:
-        conn.execute(sql, {
+    with _write_connection(engine=engine, conn=conn) as write_conn:
+        write_conn.execute(sql, {
             "barcode": report.get("barcode", ""),
             "componentcode": report.get("componentcode", ""),
             "station": report.get("station", ""),
@@ -179,7 +210,7 @@ def insert_overview(
             "failed_step": failed_step or "",
             "details_table": detail_table,
         })
-        return int(conn.execute(text("SELECT last_insert_rowid()")).scalar())
+        return int(write_conn.execute(text("SELECT last_insert_rowid()")).scalar())
 
 
 def list_overview(
@@ -270,4 +301,4 @@ def drop_all_tables() -> None:
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='sqlite_sequence'"
         )).scalar()
         if seq_exists:
-            conn.execute(text("DROP TABLE IF EXISTS sqlite_sequence"))
+            conn.execute(text("DELETE FROM sqlite_sequence"))

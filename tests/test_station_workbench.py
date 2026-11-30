@@ -258,11 +258,13 @@ def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
     ).json()
     assert remaining == []
     rows = client.get("/api/ui/product/flow-overview").json()
-    assert all(row["barcode"] not in barcodes for row in rows)
+    retained = [row for row in rows if row["barcode"] in barcodes]
+    assert len(retained) == len(barcodes)
+    assert {row["traycode"] for row in retained} == {""}
 
     from py_server.repositories import product_flow_store
 
-    history = product_flow_store.list_flow(product_flow_store.flow_table_name(barcodes[0]))
+    history = product_flow_store.list_flow(barcodes[0])
     assert any(row["device"] == "托盘解绑" for row in history)
 
     reused = client.post(
@@ -284,7 +286,9 @@ def test_delete_inbound_releases_barcode_but_keeps_test_data(client, seeded):
     assert before
 
     assert client.delete("/api/ui/product/flow", params={"barcode": barcode}).status_code == 200
-    assert client.get("/api/ui/product/flow-overview", params={"barcode": barcode}).json() == []
+    retained = client.get("/api/ui/product/flow-overview", params={"barcode": barcode}).json()
+    assert retained and retained[0]["traycode"] == ""
+    assert product_flow_store.list_flow(barcode)
 
     after = client.get("/api/ui/product/report-query", params={"barcode": barcode}).json()
     assert len(after) == len(before)
@@ -324,6 +328,13 @@ def test_delete_tray_flow_releases_all_barcodes(client, workbench_seeded):
     ).status_code == 200
     assert client.delete("/api/ui/product/tray-flow", params={"traycode": "T02001"}).status_code == 200
     assert client.get("/api/ui/product/flow-overview", params={"traycode": "T02001"}).json() == []
+    retained = [
+        row for row in client.get("/api/ui/product/flow-overview").json()
+        if row["barcode"] in barcodes
+    ]
+    assert len(retained) == 2
+    assert {row["traycode"] for row in retained} == {""}
+    assert all(product_flow_store.list_flow(row["barcode"]) for row in retained)
     assert client.post(
         "/api/ui/workbench/inbound",
         json={
@@ -481,7 +492,7 @@ def test_workbench_page_scans_tray_and_auto_submits(client, workbench_seeded):
         assert not at.error, [str(item.value) for item in at.error]
 
     assert at.session_state["workbench_inbound_submitted"] is True
-    assert at.text_input(key="workbench_inbound_tray_input").value == "T02001"
+    assert at.text_input(key="workbench_inbound_tray_input").value == ""
     assert at.text_input(
         key=f"workbench_barcode_locked_{token}_1"
     ).value == "SCAN-0001"
@@ -530,6 +541,33 @@ def test_workbench_page_is_read_only(workbench_seeded):
     at.selectbox(key="workbench_inbound_process").select("PROC-001 · 标准电源板工艺").run()
     at.selectbox(key="workbench_process_step").select("1 · S1").run()
     assert at.text_input(key="workbench_inbound_tray_input").disabled
+
+
+def test_rescan_same_tray_resets_submitted_batch(client, workbench_seeded):
+    at = AppTest.from_file(
+        str(UI_DIR / "workbench_app.py"),
+        default_timeout=90,
+    ).run()
+    assert not at.exception, [str(item.value) for item in at.exception]
+    at.selectbox(key="workbench_product_model").select("P-1001").run()
+    at.selectbox(key="workbench_inbound_process").select("PROC-001 · 标准电源板工艺").run()
+    at.selectbox(key="workbench_process_step").select("1 · S1").run()
+    at.session_state["workbench_inbound_active_tray"] = "T02001"
+    at.session_state["workbench_inbound_capacity"] = 20
+    at.session_state["workbench_inbound_token"] = 7
+    at.session_state["workbench_inbound_submitted"] = True
+    at.run()
+
+    at.text_input(key="workbench_inbound_tray_input").input("T02001").run()
+    assert not at.exception, [str(item.value) for item in at.exception]
+    assert at.session_state["workbench_inbound_submitted"] is False
+    assert at.session_state["workbench_inbound_token"] == 8
+    enabled_inputs = [
+        item for item in at.text_input
+        if str(item.key or "").startswith("workbench_barcode_input_8_")
+        and not item.disabled
+    ]
+    assert enabled_inputs
 
 
 def test_workbench_unlock_can_choose_target_step(client, workbench_seeded):
@@ -584,7 +622,7 @@ def test_tag_page_delete_api_removes_entire_tray_status(
     assert inbound.status_code == 200, inbound.text
     overview = client.get("/api/ui/product/flow-overview").json()
     affected = [row for row in overview if row["barcode"] in barcodes]
-    flow_tables = [row["flow_table"] for row in affected]
+    flow_barcodes = [row["barcode"] for row in affected]
 
     deleted = client.delete(
         "/api/ui/product/tray-flow",
@@ -594,20 +632,18 @@ def test_tag_page_delete_api_removes_entire_tray_status(
     assert deleted.json()["count"] == 2
     assert set(deleted.json()["barcodes"]) == set(barcodes)
     assert product_flow_store.list_overview(traycode="T02001") == []
-    with product_flow_store._eng().connect() as conn:
-        for flow_table in flow_tables:
-            exists = conn.execute(
-                text(
-                    "SELECT count(*) FROM sqlite_master "
-                    "WHERE type='table' AND name=:table"
-                ),
-                {"table": flow_table},
-            ).scalar()
-            assert exists == 0
+    assert all(product_flow_store.list_flow(barcode) for barcode in flow_barcodes)
 
-    # 入线状态删除后，入站占位被释放；测试相关数据保持不变。
+    retained = [
+        row for row in client.get("/api/ui/product/flow-overview").json()
+        if row["barcode"] in barcodes
+    ]
+    assert len(retained) == 2
+    assert {row["traycode"] for row in retained} == {""}
+
+    # 只结束当前在制状态；产品查询与流转历史保持不变。
     detail = client.get(f"/api/ui/product/workpiece/{barcodes[0]}/detail")
-    assert detail.status_code == 404
+    assert detail.status_code == 200
 
 
 def test_tag_page_lists_status_without_enabled_and_confirms_delete(
@@ -651,6 +687,32 @@ def test_tag_page_lists_status_without_enabled_and_confirms_delete(
     assert "删除" not in at.dataframe[0].value.columns
 
 
+def test_active_products_ignores_stale_selection_after_filter(client, workbench_seeded):
+    """筛选后旧的行索引不能导致 IndexError。"""
+    barcodes = ["STALE-SEL-0001", "STALE-SEL-0002"]
+    assert client.post(
+        "/api/ui/workbench/inbound",
+        json={
+            "product": "P-1001",
+            "step_no": "1",
+            "traycode": "T02001",
+            "barcodes": barcodes,
+            "operator": "选择测试员",
+        },
+    ).status_code == 200
+
+    at = AppTest.from_file(
+        str(UI_DIR / "workbench_app.py"),
+        default_timeout=90,
+    ).run()
+    at.session_state["workbench_tabs"] = "在制产品"
+    at.session_state["active_products_table"] = {"selection": {"rows": [1]}}
+    at.session_state["active_tray_filter"] = "不存在的托盘"
+    at.run()
+
+    assert not at.exception, [str(item.value) for item in at.exception]
+
+
 @pytest.mark.parametrize(
     ("result", "is_final", "expected_status"),
     [
@@ -658,7 +720,7 @@ def test_tag_page_lists_status_without_enabled_and_confirms_delete(
         ("FAIL", True, "lock"),
     ],
 )
-def test_terminal_result_auto_unbinds_entire_tray(
+def test_terminal_result_releases_only_reported_workpiece(
     client,
     workbench_seeded,
     result,
@@ -696,24 +758,35 @@ def test_terminal_result_auto_unbinds_entire_tray(
         params={"componentcode": "P-1001"},
     ).json()
     affected = [row for row in overview if row["barcode"] in barcodes]
-    assert {row["traycode"] for row in affected} == {""}
-    assert next(
+    released = next(
         row for row in affected if row["barcode"] == barcodes[0]
-    )["board_status"] == expected_status
+    )
+    retained = next(
+        row for row in affected if row["barcode"] == barcodes[1]
+    )
+    assert released["board_status"] == expected_status
+    assert released["traycode"] == ""
+    assert retained["traycode"] == "T02003"
+    active_barcodes = {row["barcode"] for row in client.get("/api/ui/product/active-products").json()}
+    assert barcodes[0] not in active_barcodes
+    assert barcodes[1] in active_barcodes
 
     flow = client.get(
         "/api/ui/product/flow-details",
-        params={"flow_table": affected[0]["flow_table"]},
+        params={"barcode": affected[0]["barcode"]},
     ).json()
     trigger = next(row for row in affected if row["barcode"] == barcodes[0])
     trigger_flow = client.get(
         "/api/ui/product/flow-details",
-        params={"flow_table": trigger["flow_table"]},
+        params={"barcode": trigger["barcode"]},
     ).json()
-    assert trigger_flow[-1]["device"] == "TEST-03"
-    assert trigger_flow[-1]["note"] in {"test pass", "test fail"}
-    assert all(row["device"] != "托盘自动解绑" for row in trigger_flow)
-    assert all(row["device"] != "托盘自动解绑" for row in flow)
+    assert any(
+        row["device"] == "TEST-03" and row["note"] in {"test pass", "test fail"}
+        for row in trigger_flow
+    )
+    assert any(row["device"] == "工件释放" for row in trigger_flow)
+    assert all(row["device"] != "托盘解绑" for row in trigger_flow)
+    assert all(row["device"] != "托盘解绑" for row in flow)
 
 
 def test_tag_page_shows_only_flowing_trays(
@@ -721,10 +794,9 @@ def test_tag_page_shows_only_flowing_trays(
     workbench_seeded,
 ):
     ending = "TAG-END-0001"
-    sibling = "TAG-END-0002"
     bound = "TAG-BOUND-0001"
     for traycode, barcodes in (
-        ("T02003", [ending, sibling]),
+        ("T02003", [ending]),
         ("T02001", [bound]),
     ):
         step_no = "3" if traycode == "T02003" else "1"

@@ -375,7 +375,7 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
         key=f'pq_overview_{barcode}_{step_no or "all"}',
     )
     rows = event.selection.rows if hasattr(event, "selection") else []
-    if not rows:
+    if not rows or not isinstance(rows[0], int) or not (0 <= rows[0] < len(overview)):
         st.info("请点击上方总览中的一行查看测试明细")
         return
     selected = overview[rows[0]]
@@ -399,7 +399,7 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
 
 
 def _render_product_flow(barcode: str | None = None) -> None:
-    """按选中行的 flow_table 列出对应流转明细。"""
+    """按选中行条码列出对应流转明细。"""
     if not barcode:
         st.info("请先选择一条查询结果")
         return
@@ -411,13 +411,8 @@ def _render_product_flow(barcode: str | None = None) -> None:
     if not overview:
         st.info("暂无工件流转数据")
         return
-    selected = overview[0]
-    flow_table = str(selected.get("flow_table") or "")
-    if not flow_table:
-        st.info("该工件暂无流转明细")
-        return
     try:
-        details = client.product_flow_details(flow_table)
+        details = client.product_flow_details(barcode)
     except ServiceError as exc:
         st.error(f"读取具体流转失败：{exc}")
         return

@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from py_server import db, engine as eg, seed
 from py_server.repositories import active_product_repo, product_flow_store
-from py_server.repositories.base import with_conn
+from py_server.repositories.base import with_conn, with_product_flow_conn
 
 
 def _seed_resources(client):
@@ -110,7 +110,7 @@ def test_check_in_rejects_missing_product(client, isolated):
 def test_check_in_rejects_locked_product(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    with with_conn() as conn:
+    with with_product_flow_conn() as conn:
         conn.execute(
             text("UPDATE workpieces SET lock_reason='test fail', status='FAIL' WHERE workpiece='CHECK-001'")
         )
@@ -123,7 +123,7 @@ def test_check_in_rejects_locked_product(client, isolated):
 def test_check_in_rejects_failed_result(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    with with_conn() as conn:
+    with with_product_flow_conn() as conn:
         conn.execute(text("UPDATE workpieces SET status='FAIL' WHERE workpiece='CHECK-001'"))
     response = _check(client)
     assert response.status_code == 200

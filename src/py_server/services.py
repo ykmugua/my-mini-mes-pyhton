@@ -42,7 +42,14 @@ from .repositories import (
     product_query_repo,
     workpiece_repo,
 )
-from .repositories.base import Conn, with_conn, with_conn as _with_conn, with_read_conn as _with_read
+from .repositories.base import (
+    Conn,
+    with_conn,
+    with_conn as _with_conn,
+    with_product_flow_read_conn,
+    with_read_conn as _with_read,
+    with_report_conn,
+)
 
 
 # -----------------------------------------------------------------------------
@@ -431,8 +438,8 @@ def report_test_result(*, workpiece, device_id, test_item, result, measured_valu
 def interlock_check(workpiece: str, device_id: str | None = None, product: str | None = None) -> dict:
     """执行 interlock_check。"""
     workpiece = _clean_text(workpiece, "工件码", max_len=128)
-    with _read() as conn:
-        wp_row = _get_workpiece(conn, workpiece)
+    with with_product_flow_read_conn() as flow_conn, _read() as conn:
+        wp_row = _get_workpiece(flow_conn, workpiece)
         wp = Workpiece.from_row(wp_row) if wp_row else None
         device_id = (device_id or "").strip() or ((wp.current_device or "") if wp else "")
         resolved_product = _resolve_product(conn, device_id, product, wp_row["product"] if wp_row else None)
@@ -488,10 +495,12 @@ def interlock_check(workpiece: str, device_id: str | None = None, product: str |
 
 
 def list_locked_workpieces() -> list[dict]:
-    """列出锁定工件，并补充其在制/流转上下文。"""
+    """列出工件锁与流转锁，并补充其在制上下文。"""
     locked = workpiece_repo.list_locked()
-    if not locked:
-        return []
+    workpieces_by_barcode = {
+        str(item.get("workpiece") or ""): item
+        for item in locked
+    }
     active_by_barcode = {
         str(row.get("barcode") or ""): row
         for row in active_product_repo.list_active()
@@ -500,11 +509,26 @@ def list_locked_workpieces() -> list[dict]:
         str(row.get("barcode") or ""): row
         for row in product_flow_store.list_overview()
     }
+    barcodes = set(workpieces_by_barcode)
+    barcodes.update(
+        barcode
+        for barcode, row in overview_by_barcode.items()
+        if barcode and str(row.get("board_status") or "").lower() == "lock"
+    )
+    if not barcodes:
+        return []
     result = []
-    for item in locked:
-        barcode = str(item.get("workpiece") or "")
-        active = active_by_barcode.get(barcode, {})
+    for barcode in sorted(barcodes):
         overview = overview_by_barcode.get(barcode, {})
+        item = workpieces_by_barcode.get(barcode) or {
+            "workpiece": barcode,
+            "product": overview.get("componentcode") or "",
+            "current_device": overview.get("last_report_device") or "",
+            "status": "FAIL",
+            "lock_reason": overview.get("last_report_note") or "流转状态锁定",
+            "locked_at": overview.get("updated_at") or "",
+        }
+        active = active_by_barcode.get(barcode, {})
         traycode = str(active.get("traycode") or overview.get("traycode") or "/")
         result.append({
             **item,
@@ -544,10 +568,23 @@ def unlock_workpiece(workpiece, operator, reason, confirmed=False, target_step=N
     if not confirmed:
         raise ValidationError("必须勾选确认后才能解锁")
     now = db.utc_now_iso()
-    with _read() as conn:
+    with with_product_flow_read_conn() as conn:
         wp_row = _get_workpiece(conn, workpiece)
-        if wp_row is None:
+    if wp_row is None:
+        overview = product_flow_store.get_overview_by_barcode(workpiece)
+        if overview is None:
             raise NotFoundError(f"工件 {workpiece} 不存在")
+        if str(overview.get("board_status") or "").lower() != "lock":
+            raise NotFoundError(f"工件 {workpiece} 当前未处于锁定状态")
+        wp_row = {
+            "workpiece": workpiece,
+            "product": overview.get("componentcode") or None,
+            "current_device": overview.get("last_report_device") or None,
+            "status": "FAIL",
+            "lock_reason": overview.get("last_report_note") or "流转状态锁定",
+            "locked_at": overview.get("updated_at") or None,
+            "lock_device": overview.get("last_report_device") or None,
+        }
     try:
         return _unlock_workpiece_uc.execute(
             wp_row=wp_row, operator=operator, reason=reason, confirmed=confirmed, now=now,
@@ -625,7 +662,7 @@ def record_test_start(*, device_id: str, workpiece: str | None = None) -> dict:
         None,
     )
     name = str((device_row or {}).get("name") or device_id)
-    with with_conn() as conn:
+    with with_report_conn() as conn:
         station_repo.apply_test_start(
             conn,
             device_id=device_id,

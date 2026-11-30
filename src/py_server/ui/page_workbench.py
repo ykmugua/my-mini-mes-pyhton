@@ -243,9 +243,6 @@ def _handle_tray_change(
         st.session_state[tray_input_key] = ""
         return
     actual_traycode = str(tray["traycode"])
-    if st.session_state.get(INBOUND_TRAY_KEY) == actual_traycode:
-        st.session_state.pop(INBOUND_ERROR_KEY, None)
-        return
     try:
         bound_rows = client.active_products(traycode=actual_traycode)
     except ServiceError as exc:
@@ -357,6 +354,7 @@ def _submit_or_focus_next_barcode(
             st.session_state[INBOUND_SUBMITTED_KEY] = False
             st.session_state[INBOUND_FOCUS_KEY] = f"workbench_barcode_input_{next_token}_1"
         else:
+            st.session_state[TRAY_INPUT_KEY] = ""
             st.session_state[INBOUND_FOCUS_KEY] = TRAY_INPUT_KEY
         return
 
@@ -844,7 +842,9 @@ def _render_active_products(*, read_only: bool) -> None:
         selected_rows = []
         if hasattr(event, "selection"):
             selected_rows = getattr(event.selection, "rows", []) or []
-        selected = filtered[selected_rows[0]] if selected_rows else None
+        selected = None
+        if selected_rows and isinstance(selected_rows[0], int) and 0 <= selected_rows[0] < len(filtered):
+            selected = filtered[selected_rows[0]]
 
         c1, c2 = st.columns(2)
         has_tray = selected is not None and str(selected.get("traycode") or "/").strip() not in {"/", ""}
