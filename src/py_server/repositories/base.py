@@ -83,6 +83,7 @@ class Conn:
         """执行 init__。"""
         self._conn = conn
         self.lastrowid: int | None = None
+        self._last_result = None
 
     @property
     def raw(self) -> Connection:
@@ -109,6 +110,7 @@ class Conn:
             if params is not None
             else self._conn.execute(statement)
         )
+        self._last_result = result
         if result.is_insert:
             try:
                 pk = result.inserted_primary_key
@@ -125,6 +127,16 @@ class Conn:
     def rollback(self) -> None:
         """执行 rollback。"""
         pass
+
+    @property
+    def inserted_primary_key(self) -> tuple | None:
+        """读取最近一次 INSERT 的主键，兼容 SQLAlchemy Core 结果。"""
+        if self._last_result is None:
+            return None
+        try:
+            return self._last_result.inserted_primary_key
+        except (AttributeError, NotImplementedError, Exception):
+            return None
 
 
 @contextmanager

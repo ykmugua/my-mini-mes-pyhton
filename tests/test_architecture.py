@@ -81,13 +81,13 @@ def test_device_config_has_only_dashboard_fields():
 
 
 def test_dashboard_repo_sql_excludes_untrusted():
-    """验收 5：合格率查询带 trusted=1；FAIL 分布查询不带 trusted 过滤。"""
+    """验收 5：看板以测试记录为准，并按设备程序状态区分可信数据。"""
     from py_server.repositories import dashboard_repo
     import inspect
 
     src = inspect.getsource(dashboard_repo.snapshot)
-    assert "trusted_only=True" in src
-    assert "_where(start, end, device, fail_only=True)" in src
+    assert "trust_by_device" in src
+    assert "trusted_records" in src
 
 
 def test_report_query_orchestration_lives_in_repository():

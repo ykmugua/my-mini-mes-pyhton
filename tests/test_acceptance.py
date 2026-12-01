@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from py_server import services
+from py_server import db, services
 from tests.helpers import SHA_A, SHA_B, push_result
 
 
@@ -199,11 +199,13 @@ def test_acceptance_6_variables_roundtrip(client, bench):
 
 def test_acceptance_7_duplicate_report_is_idempotent(client, bench):
     """同一工件同一测试项重复上报只记一次。"""
-    push_result(client, "W1", "D1")
-    push_result(client, "W1", "D1")
+    payload_time = db.utc_now_iso()
+    push_result(client, "W1", "D1", tested_at=payload_time)
+    push_result(client, "W1", "D1", tested_at=payload_time)
     assert services.dashboard_snapshot()["total"] == 1
 
-    push_result(client, "W2", "D1", result="FAIL")
-    push_result(client, "W2", "D1", result="FAIL")
+    fail_time = db.utc_now_iso()
+    push_result(client, "W2", "D1", result="FAIL", tested_at=fail_time)
+    push_result(client, "W2", "D1", result="FAIL", tested_at=fail_time)
     assert services.workpiece_detail("W2")["locked"] is True
     assert services.dashboard_snapshot()["total"] == 2

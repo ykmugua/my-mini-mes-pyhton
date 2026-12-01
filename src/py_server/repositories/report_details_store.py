@@ -1,304 +1,188 @@
-"""测试报告详情库：一个 SQLite 文件内按工序分表。
-
-总览表：report_index_<安全工序号>，明细表：SN_<条码>_<hash16>。
-不同工序使用不同总览表，避免 details 混在一起；物理文件统一为 TestReport.db。
-所有 SQL 使用 SQLAlchemy Core text() + 参数绑定；表名只允许内部派生格式。
-"""
+"""测试记录主表与明细表的读写；SQL 只出现在本模块。"""
 
 from __future__ import annotations
 
-import hashlib
-import re
-from contextlib import contextmanager
-from typing import Any, Iterator
+import json
+from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, select
 
 from .. import engine as eg
+from .base import Conn, rows_to_dicts
 
 
-DETAIL_COLUMNS = [
-    "id", "TestItem", "TestStep", "StandardValue", "UpperValue",
-    "LowerValue", "MeasureValue", "TestResult", "TestBeginTime", "TestEndTime",
-]
-
-OVERVIEW_COLUMNS = [
-    "id", "barcode", "componentcode", "station", "fixturecode", "traycode",
-    "programname", "programversion", "testexecutetime", "testlongtime",
-    "result", "details_table", "isfinalreport", "failed_step",
-]
-
-_DETAIL_TABLE_RE = re.compile(r"SN_[0-9A-Za-z_]{1,40}_[0-9a-f]{16}")
-_OVERVIEW_TABLE_RE = re.compile(r"report_index_[A-Za-z0-9_]+")
+DETAIL_RESULT_FAIL = "false"
 
 
-def _engine_for(engine=None):
-    """执行 engine_for。"""
-    return engine or eg.get_details_engine()
+def _row_dict(row: Any) -> dict[str, Any]:
+    """把 SQLAlchemy Row 转成 dict。"""
+    if row is None:
+        return {}
+    mapping = getattr(row, "_mapping", None)
+    if mapping is not None:
+        return dict(mapping)
+    if isinstance(row, dict):
+        return dict(row)
+    return dict(row)
 
 
-@contextmanager
-def _write_connection(*, engine=None, conn: Any | None = None) -> Iterator[Any]:
-    """复用调用方事务；未传入连接时才自行开启 TestReport.db 事务。"""
-    if conn is not None:
-        yield conn
-        return
-    with _engine_for(engine).begin() as own_conn:
-        yield own_conn
-
-
-def safe_step_no(step_no: str | int | None) -> str:
-    """执行 safe_step_no。"""
-    value = re.sub(r"[^A-Za-z0-9]", "_", str(step_no or ""))
-    return value or "default"
-
-
-def overview_table_name(step_no: str | int | None) -> str:
-    """执行 overview_table_name。"""
-    return f"report_index_{safe_step_no(step_no)}"
-
-
-def detail_table_name(barcode: str, step_no: str | int | None = None) -> str:
-    """执行 detail_table_name。"""
-    safe = re.sub(r"[^0-9A-Za-z_]", "_", barcode)[:40]
-    identity = f"{step_no or ''}:{barcode}"
-    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
-    step = safe_step_no(step_no)
-    return f"SN_{step}_{safe}_{digest}"
-
-
-def _overview_ddl() -> str:
-    """按 OVERVIEW_COLUMNS 顺序生成总览表 DDL。"""
-    definitions = {
-        "id": "id INTEGER PRIMARY KEY",
-        "barcode": "barcode TEXT NOT NULL",
-        "componentcode": "componentcode TEXT NOT NULL",
-        "station": "station TEXT NOT NULL",
-        "fixturecode": "fixturecode TEXT NOT NULL DEFAULT '/'",
-        "traycode": "traycode TEXT NOT NULL DEFAULT '/'",
-        "programname": "programname TEXT NOT NULL",
-        "programversion": "programversion TEXT NOT NULL",
-        "testexecutetime": "testexecutetime TEXT NOT NULL",
-        "testlongtime": "testlongtime TEXT NOT NULL",
-        "result": "result TEXT NOT NULL DEFAULT ''",
-        "details_table": "details_table TEXT NOT NULL",
-        "isfinalreport": "isfinalreport TEXT NOT NULL DEFAULT 'false'",
-        "failed_step": "failed_step TEXT NOT NULL DEFAULT ''",
-    }
-    return ",\n        ".join(definitions[name] for name in OVERVIEW_COLUMNS)
-
-
-def ensure_overview_table(
-    step_no: str | int | None,
-    engine=None,
+def insert_record(
+    conn: Conn,
     *,
-    conn: Any | None = None,
-) -> str:
-    """确保总览表存在且列顺序正确；旧结构自动重建并保留数据。"""
-    table = overview_table_name(step_no)
-    if not _OVERVIEW_TABLE_RE.fullmatch(table):
-        raise ValueError(f"非法总览表名: {table}")
-    with _write_connection(engine=engine, conn=conn) as write_conn:
-        exists = write_conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=:name"), {"name": table}).scalar()
-        if not exists:
-            write_conn.execute(text(f'CREATE TABLE "{table}" ({_overview_ddl()})'))
-        else:
-            cols = [row[1] for row in write_conn.execute(text(f'PRAGMA table_info("{table}")')).fetchall()]
-            if cols != OVERVIEW_COLUMNS:
-                rows = [dict(row._mapping) for row in write_conn.execute(text(f'SELECT * FROM "{table}"')).fetchall()]
-                write_conn.execute(text(f'DROP TABLE "{table}"'))
-                write_conn.execute(text(f'CREATE TABLE "{table}" ({_overview_ddl()})'))
-                for row in rows:
-                    vals = {name: row.get(name) for name in OVERVIEW_COLUMNS if name != "id"}
-                    if row.get("id") is not None:
-                        vals["id"] = row["id"]
-                    names = ", ".join(vals)
-                    ph = ", ".join(f":{name}" for name in vals)
-                    write_conn.execute(text(f'INSERT INTO "{table}" ({names}) VALUES ({ph})'), vals)
-        write_conn.execute(text(f'CREATE INDEX IF NOT EXISTS "idx_{table}_barcode" ON "{table}"(barcode)'))
-    return table
-
-
-def ensure_table(
+    test_no: str,
     barcode: str,
-    *,
-    step_no: str | int | None = None,
-    engine=None,
-    conn: Any | None = None,
-) -> str:
-    """确保table。"""
-    table = detail_table_name(barcode, step_no)
-    if not _DETAIL_TABLE_RE.fullmatch(table):
-        raise ValueError(f"非法明细表名: {table}")
-    with _write_connection(engine=engine, conn=conn) as write_conn:
-        write_conn.execute(text(f"""
-            CREATE TABLE IF NOT EXISTS "{table}" (
-                id INTEGER PRIMARY KEY,
-                TestItem TEXT NOT NULL,
-                TestStep TEXT NOT NULL,
-                StandardValue TEXT NOT NULL,
-                UpperValue TEXT NOT NULL,
-                LowerValue TEXT NOT NULL,
-                MeasureValue TEXT NOT NULL,
-                TestResult TEXT NOT NULL,
-                TestBeginTime TEXT NOT NULL,
-                TestEndTime TEXT NOT NULL
-            )
-        """))
-    return table
-
-
-def insert_details(
-    barcode: str,
-    details: list[dict],
-    *,
-    step_no: str | int | None = None,
-    engine=None,
-    conn: Any | None = None,
-) -> str:
-    """插入details。"""
-    table = ensure_table(barcode, step_no=step_no, engine=engine, conn=conn)
-    sql = text(f"""
-        INSERT INTO "{table}"
-        (TestItem, TestStep, StandardValue, UpperValue, LowerValue,
-         MeasureValue, TestResult, TestBeginTime, TestEndTime)
-        VALUES (:TestItem, :TestStep, :StandardValue, :UpperValue,
-                :LowerValue, :MeasureValue, :TestResult, :TestBeginTime, :TestEndTime)
-    """)
-    with _write_connection(engine=engine, conn=conn) as write_conn:
-        for d in details:
-            write_conn.execute(sql, {k: d.get(k, "") for k in DETAIL_COLUMNS if k != "id"})
-    return table
-
-
-def insert_overview(
-    report: dict,
-    failed_step: str,
-    *,
-    step_no: str | int | None = None,
-    details_table: str | None = None,
-    engine=None,
-    conn: Any | None = None,
+    componentcode: str,
+    station: str,
+    fixturecode: str,
+    traycode: str,
+    programname: str,
+    programversion: str,
+    testexecutetime: str,
+    testlongtime: str,
+    result: str,
+    isfinalreport: str,
+    create_time: str,
+    details: list[dict[str, Any]],
 ) -> int:
-    """插入overview。"""
-    resolved_step = str(step_no if step_no is not None else report.get("step_no") or "")
-    table = ensure_overview_table(resolved_step, engine, conn=conn)
-    detail_table = details_table or detail_table_name(report["barcode"], resolved_step)
-    if not _DETAIL_TABLE_RE.fullmatch(detail_table):
-        raise ValueError(f"非法明细表名: {detail_table}")
-    sql = text(f"""
-        INSERT INTO "{table}"
-        (barcode, componentcode, station, fixturecode, traycode, programname, programversion,
-         testexecutetime, testlongtime, result, isfinalreport, failed_step, details_table)
-        VALUES (:barcode, :componentcode, :station, :fixturecode, :traycode, :programname,
-                :programversion, :testexecutetime, :testlongtime, :result,
-                :isfinalreport, :failed_step, :details_table)
-    """)
-    with _write_connection(engine=engine, conn=conn) as write_conn:
-        write_conn.execute(sql, {
-            "barcode": report.get("barcode", ""),
-            "componentcode": report.get("componentcode", ""),
-            "station": report.get("station", ""),
-            "fixturecode": report.get("fixturecode", "/") or "/",
-            "traycode": report.get("traycode", "/") or "/",
-            "programname": report.get("programname", ""),
-            "programversion": report.get("programversion", ""),
-            "testexecutetime": report.get("testexecutetime", ""),
-            "testlongtime": report.get("testlongtime", ""),
-            "result": report.get("result", ""),
-            "isfinalreport": str(report.get("isfinalreport", "false")),
-            "failed_step": failed_step or "",
-            "details_table": detail_table,
-        })
-        return int(write_conn.execute(text("SELECT last_insert_rowid()")).scalar())
+    """写入一条测试记录及其全部明细，返回主表 Id。"""
+    failed_steps = [
+        str(detail.get("TestStep") or "")
+        for detail in details
+        if str(detail.get("TestResult") or "") == DETAIL_RESULT_FAIL
+    ]
+    failed_steps = [step for step in failed_steps if step]
+    conn.execute(
+        eg.test_records.insert().values(
+            TestNo=test_no,
+            Barcode=barcode,
+            ComponentCode=componentcode,
+            Station=station,
+            FixtureCode=fixturecode or "/",
+            TrayCode=traycode or "/",
+            ProgramName=programname,
+            ProgramVersion=programversion,
+            TestExecuteTime=testexecutetime,
+            TestLongTime=testlongtime,
+            Result=result,
+            IsFinalReport=isfinalreport,
+            FailCount=len(failed_steps),
+            FailTestSteps=json.dumps(failed_steps, ensure_ascii=False),
+            CreateTime=create_time,
+        )
+    )
+    record_id = conn.lastrowid
+    if record_id is None:
+        pk = conn.inserted_primary_key
+        record_id = int(pk[0]) if pk and pk[0] is not None else None
+    if record_id is None:
+        row = conn.execute(
+            select(eg.test_records.c.Id).where(eg.test_records.c.TestNo == test_no)
+        ).fetchone()
+        record_id = int(row[0]) if row is not None else None
+    if record_id is None:
+        raise RuntimeError("failed to get inserted test record id")
+    for detail in details:
+        conn.execute(
+            eg.test_record_details.insert().values(
+                RecordId=record_id,
+                TestItem=detail.get("TestItem") or "",
+                TestStep=detail.get("TestStep") or "",
+                StandardValue=detail.get("StandardValue") or "",
+                UpperValue=detail.get("UpperValue") or "",
+                LowerValue=detail.get("LowerValue") or "",
+                MeasureValue=detail.get("MeasureValue") or "",
+                TestResult=detail.get("TestResult") or "",
+                TestBeginTime=detail.get("TestBeginTime") or "",
+                TestEndTime=detail.get("TestEndTime") or "",
+            )
+        )
+    return int(record_id)
 
 
-def list_overview(
-    barcode: str | None = None,
+def get_by_test_no(conn: Conn, test_no: str) -> dict | None:
+    """按业务测试编号查询测试记录。"""
+    row = conn.execute(
+        select(eg.test_records).where(eg.test_records.c.TestNo == test_no)
+    ).fetchone()
+    return _row_dict(row) if row is not None else None
+
+
+def has_barcode(conn: Conn, barcode: str) -> bool:
+    """判断条码是否已有测试记录，用于复测判定。"""
+    row = conn.execute(
+        select(func.count())
+        .select_from(eg.test_records)
+        .where(eg.test_records.c.Barcode == barcode)
+    ).fetchone()
+    return int(row[0] or 0) > 0
+
+
+def list_records(
     *,
-    step_no: str | int | None = None,
-    engine=None,
+    barcode: str | None = None,
+    station: str | None = None,
+    result: str | None = None,
+    testexecutetime_from: str | None = None,
+    testexecutetime_to: str | None = None,
+    limit: int = 200,
+    conn: Conn | None = None,
 ) -> list[dict]:
-    """列出overview。"""
-    eng = _engine_for(engine)
-    if step_no is not None:
-        table = overview_table_name(step_no)
-        if not _OVERVIEW_TABLE_RE.fullmatch(table):
-            return []
-        with eng.connect() as conn:
-            exists = conn.execute(text(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=:name"
-            ), {"name": table}).scalar()
-            if not exists:
-                return []
-            if barcode:
-                result = conn.execute(
-                    text(f'SELECT * FROM "{table}" WHERE barcode = :bc ORDER BY id DESC'),
-                    {"bc": barcode},
-                )
-            else:
-                result = conn.execute(text(f'SELECT * FROM "{table}" ORDER BY id DESC'))
-            rows = [dict(row._mapping) for row in result.fetchall()]
-            for row in rows:
-                row["step_no"] = str(step_no)
-            return rows
+    """按条码、工位、结果和测试时间查询测试记录。"""
+    from .base import with_report_read_conn
 
-    rows: list[dict] = []
-    with eng.connect() as conn:
-        tables = [
-            r[0]
-            for r in conn.execute(text(
-                "SELECT name FROM sqlite_master WHERE type='table' "
-                "AND name LIKE 'report_index_%' ORDER BY name"
-            )).fetchall()
-        ]
-        for table in tables:
-            if not _OVERVIEW_TABLE_RE.fullmatch(table):
-                continue
-            if barcode:
-                result = conn.execute(
-                    text(f'SELECT * FROM "{table}" WHERE barcode = :bc ORDER BY id DESC'),
-                    {"bc": barcode},
-                )
-            else:
-                result = conn.execute(text(f'SELECT * FROM "{table}" ORDER BY id DESC'))
-            for row in result.fetchall():
-                item = dict(row._mapping)
-                item["step_no"] = table.removeprefix("report_index_")
-                rows.append(item)
-    return rows
+    def _query(active_conn: Conn) -> list[dict]:
+        stmt = select(eg.test_records)
+        if barcode:
+            stmt = stmt.where(eg.test_records.c.Barcode.contains(barcode))
+        if station:
+            stmt = stmt.where(eg.test_records.c.Station == station)
+        if result:
+            stmt = stmt.where(eg.test_records.c.Result == result)
+        if testexecutetime_from:
+            stmt = stmt.where(eg.test_records.c.TestExecuteTime >= testexecutetime_from)
+        if testexecutetime_to:
+            stmt = stmt.where(eg.test_records.c.TestExecuteTime <= testexecutetime_to)
+        stmt = stmt.order_by(eg.test_records.c.Id.desc()).limit(limit)
+        return rows_to_dicts(active_conn.execute(stmt).fetchall())
+
+    if conn is not None:
+        return _query(conn)
+    with with_report_read_conn() as own_conn:
+        return _query(own_conn)
 
 
-def list_details(barcode: str, *, step_no: str | int | None = None, engine=None) -> list[dict]:
-    """列出details。"""
-    return list_details_by_table(detail_table_name(barcode, step_no), engine)
+def list_details(record_id: int, *, conn: Conn | None = None) -> list[dict]:
+    """按主表 Id 读取测试记录明细。"""
+    from .base import with_report_read_conn
+
+    stmt = (
+        select(eg.test_record_details)
+        .where(eg.test_record_details.c.RecordId == record_id)
+        .order_by(eg.test_record_details.c.Id.asc())
+    )
+    if conn is not None:
+        return rows_to_dicts(conn.execute(stmt).fetchall())
+    with with_report_read_conn() as own_conn:
+        return rows_to_dicts(own_conn.execute(stmt).fetchall())
 
 
-def list_details_by_table(table: str, engine=None) -> list[dict]:
-    """列出details_by_table。"""
-    if not _DETAIL_TABLE_RE.fullmatch(table or ""):
-        return []
-    with _engine_for(engine).connect() as conn:
-        exists = conn.execute(text(
-            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=:name"
-        ), {"name": table}).scalar()
-        if not exists:
-            return []
-        result = conn.execute(text(f'SELECT * FROM "{table}" ORDER BY id ASC'))
-        return [dict(row._mapping) for row in result.fetchall()]
+def list_reports(barcode: str, *, conn: Conn | None = None, limit: int = 50) -> list[dict]:
+    """按条码返回测试记录及明细，兼容产品查询历史结构。"""
+    from .base import with_report_read_conn
 
+    def _query(active_conn: Conn) -> list[dict]:
+        stmt = (
+            select(eg.test_records)
+            .where(eg.test_records.c.Barcode == barcode)
+            .order_by(eg.test_records.c.Id.desc())
+            .limit(limit)
+        )
+        reports = rows_to_dicts(active_conn.execute(stmt).fetchall())
+        for report in reports:
+            report["details"] = list_details(int(report["Id"]), conn=active_conn)
+        return reports
 
-def drop_all_tables() -> None:
-    """测试/演示重置用：清空单库内所有工序总览表和明细表。"""
-    with eg.get_details_engine().begin() as conn:
-        rows = conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()
-        for (name,) in rows:
-            if name == "sqlite_sequence":
-                continue
-            if _OVERVIEW_TABLE_RE.fullmatch(name) or _DETAIL_TABLE_RE.fullmatch(name) or name == "report_index":
-                conn.execute(text(f'DROP TABLE IF EXISTS "{name}"'))
-        seq_exists = conn.execute(text(
-            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='sqlite_sequence'"
-        )).scalar()
-        if seq_exists:
-            conn.execute(text("DELETE FROM sqlite_sequence"))
+    if conn is not None:
+        return _query(conn)
+    with with_report_read_conn() as own_conn:
+        return _query(own_conn)

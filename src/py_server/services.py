@@ -639,7 +639,12 @@ def device_status(device_id: str) -> dict:
     device_id = _clean_text(device_id, "设备标识")
     enabled = bool(device_enabled(device_id)["enabled"])
     summary = station_repo.get_by_device(device_id)
-    return _device_status_uc.resolve_display_status(summary=summary, enabled=enabled)
+    status = _device_status_uc.resolve_display_status(summary=summary, enabled=enabled)
+    from .repositories import runtime_state
+    if runtime_state.testing_since(device_id) is not None:
+        status["status"] = constants.DEVICE_STATUS_TESTING
+        status["show_timer"] = True
+    return status
 
 
 def record_device_heartbeat(device_id: str) -> dict:
@@ -652,25 +657,14 @@ def record_device_heartbeat(device_id: str) -> dict:
 def record_test_start(*, device_id: str, workpiece: str | None = None) -> dict:
     """记录测试开始，将设备看板状态切换为测试中。"""
     device_id = _clean_text(device_id, "设备标识")
-    now_ts = int(db.utc_now().timestamp())
-    try:
-        devices = json.loads(config.device_config_path().read_text(encoding="utf-8")).get("devices", [])
-    except (OSError, ValueError):
-        devices = []
-    device_row = next(
-        (item for item in devices if str(item.get("device_id") or "") == device_id),
-        None,
-    )
-    name = str((device_row or {}).get("name") or device_id)
-    with with_report_conn() as conn:
-        station_repo.apply_test_start(
-            conn,
-            device_id=device_id,
-            name=name,
-            barcode=(workpiece or "").strip() or None,
-            status_since=now_ts,
-        )
-    return {"device_id": device_id, "status": "测试中", "status_since": now_ts}
+    from .repositories import runtime_state
+    now_ts = runtime_state.mark_testing(device_id)
+    return {
+        "device_id": device_id,
+        "workpiece": (workpiece or "").strip() or None,
+        "status": "测试中",
+        "status_since": now_ts,
+    }
 
 
 def station_fail_details(device_id: str, limit: int = 50) -> list[dict]:

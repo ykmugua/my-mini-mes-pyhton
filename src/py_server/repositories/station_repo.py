@@ -1,140 +1,122 @@
-"""station_summary 只读查询（前端看板专用，不写入、不计算业务逻辑）。"""
+"""设备卡片状态：由 TestRecord/TestRecordDetail 实时聚合。"""
 
 from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
-
-from .. import db, engine
+from .. import config, db
 from ..constants import DEVICE_STATUS_TESTING, STATUS_FAIL_TEXT, STATUS_PASS_TEXT
-from .base import Conn, rows_to_dicts, with_report_read_conn
+from .base import Conn, with_report_read_conn
 
-ss = engine.station_summary
+
+def _as_dict(row: Any) -> dict[str, Any]:
+    """兼容 SQLAlchemy Row 与 Conn 包装 Row。"""
+    mapping = getattr(row, "_mapping", None)
+    if mapping is not None:
+        return dict(mapping)
+    return dict(row)
 
 
 def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
-    """按设备编号读取汇总记录；查不到返回 None。"""
-    if conn is None:
-        with with_report_read_conn() as c:
-            return get_by_device(device_id, c)
-    row = conn.execute(select(ss).where(ss.c.device_id == device_id)).fetchone()
-    return dict(row) if row is not None else None
+    """读取设备最新测试记录并转换为卡片汇总结构。"""
+    from sqlalchemy import select
+    from .. import engine
+
+    def _query(active_conn: Conn) -> dict | None:
+        row = active_conn.execute(
+            select(engine.test_records)
+            .where(engine.test_records.c.Station == device_id)
+            .order_by(engine.test_records.c.Id.desc())
+            .limit(1)
+        ).fetchone()
+        if row is None:
+            return None
+        data = _as_dict(row)
+        records = active_conn.execute(
+            select(engine.test_records).where(engine.test_records.c.Station == device_id)
+        ).fetchall()
+        total = len(records)
+        fail_count = sum(1 for r in records if str(_as_dict(r).get("Result")) == "FAIL")
+        passed = sum(1 for r in records if str(_as_dict(r).get("Result")) == "PASS")
+        first_seen: dict[str, int] = {}
+        for r in records:
+            item = _as_dict(r)
+            code = str(item.get("Barcode") or "")
+            rid = int(item.get("Id") or 0)
+            if code:
+                first_seen[code] = min(first_seen.get(code, rid), rid)
+        retest_pass = sum(
+            1 for r in records
+            if str(_as_dict(r).get("Result")) == "PASS"
+            and first_seen.get(str(_as_dict(r).get("Barcode") or ""), 0) != int(_as_dict(r).get("Id") or 0)
+        )
+        result = str(data.get("Result") or "")
+        status = STATUS_FAIL_TEXT if result == "FAIL" else STATUS_PASS_TEXT
+        duration = db.parse_ts(data.get("TestLongTime"))
+        duration_seconds = int((duration - db.parse_ts("1970/1/1 00:00:00.000")).total_seconds()) if duration else 0
+        since = db.parse_ts(data.get("TestExecuteTime"))
+        return {
+            "device_id": device_id,
+            "name": device_id,
+            "status": status,
+            "barcode": data.get("Barcode") or "无条码",
+            "total": total,
+            "first_pass": max(0, passed - retest_pass),
+            "retest_pass": retest_pass,
+            "fail": fail_count,
+            "status_since": int(since.timestamp()) if since else 0,
+            "test_duration": max(0, duration_seconds),
+        }
+
+    if conn is not None:
+        return _query(conn)
+    with with_report_read_conn() as own:
+        return _query(own)
 
 
 def get_all(conn: Conn | None = None) -> list[dict]:
-    """获取all。"""
-    if conn is None:
-        with with_report_read_conn() as c:
-            return get_all(c)
-    return rows_to_dicts(conn.execute(select(ss)).fetchall())
+    """读取所有有测试记录的设备卡片。"""
+    from sqlalchemy import select
+    from .. import engine
+
+    with with_report_read_conn() as own:
+        rows = own.execute(select(engine.test_records.c.Station).distinct()).fetchall()
+    return [item for device in (str(row[0]) for row in rows) if (item := get_by_device(device, conn))]
+
 
 def list_fail_details(device_id: str, conn: Conn | None = None, limit: int = 50) -> list[dict]:
-    """按设备读取失败项明细（只读）。"""
+    """由测试记录明细生成失败项列表。"""
     from sqlalchemy import select
+    from .. import engine
 
-    if conn is None:
-        with with_report_read_conn() as c:
-            return list_fail_details(device_id, c, limit)
-    fd = engine.station_fail_detail
-    stmt = (
-        select(fd)
-        .where(fd.c.device_id == device_id)
-        .order_by(fd.c.id.desc())
-        .limit(limit)
-    )
-    return rows_to_dicts(conn.execute(stmt).fetchall())
-
-
-# ---------------------------------------------------------------------------
-# 写入：由测试结果上报用例调用（唯一写 station_summary 的地方）
-# ---------------------------------------------------------------------------
+    with with_report_read_conn() as own:
+        rows = own.execute(
+            select(engine.test_records, engine.test_record_details)
+            .join(engine.test_record_details, engine.test_records.c.Id == engine.test_record_details.c.RecordId)
+            .where(
+                engine.test_records.c.Station == device_id,
+                engine.test_record_details.c.TestResult == "false",
+            )
+            .order_by(engine.test_records.c.Id.desc())
+            .limit(limit)
+        ).fetchall()
+    return [
+        {
+            "test_item": _as_dict(row).get("TestItem"),
+            "barcode": _as_dict(row).get("Barcode"),
+            "failed_at": _as_dict(row).get("TestExecuteTime"),
+        }
+        for row in rows
+    ]
 
 
 def ensure_device(conn: Conn, device_id: str, name: str) -> None:
-    """汇总表中没有该设备时初始化一行（状态默认禁用，等进站/结果再更新）。"""
-    if get_by_device(device_id, conn) is None:
-        conn.execute(
-            ss.insert().values(
-                device_id=device_id,
-                name=name or device_id,
-                status="禁用",
-                barcode="无条码",
-                total=0,
-                first_pass=0,
-                retest_pass=0,
-                fail=0,
-            )
-        )
+    """兼容旧调用：卡片状态改为实时聚合，不再单独建汇总行。"""
 
 
-def apply_result(
-    conn: Conn,
-    *,
-    device_id: str,
-    name: str,
-    barcode: str,
-    result: str,
-    is_retest: bool,
-    duration_seconds: int,
-    status_since: int,
-    failed_items: list[str],
-) -> None:
-    """按一次测试结果更新汇总 + 失败明细（单一事务内调用）。"""
-    from sqlalchemy import func, select
-
-    ensure_device(conn, device_id, name)
-    status = STATUS_PASS_TEXT if result == "PASS" else STATUS_FAIL_TEXT
-    if is_retest:
-        retest_inc = 1 if result == "PASS" else 0
-        first_inc = 0
-    else:
-        first_inc = 1 if result == "PASS" else 0
-        retest_inc = 0
-    fail_inc = 1 if result == "FAIL" else 0
-    conn.execute(
-        ss.update()
-        .where(ss.c.device_id == device_id)
-        .values(
-            name=name or ss.c.name,
-            status=status,
-            barcode=barcode or "无条码",
-            total=ss.c.total + 1,
-            first_pass=ss.c.first_pass + first_inc,
-            retest_pass=ss.c.retest_pass + retest_inc,
-            fail=ss.c.fail + fail_inc,
-            status_since=status_since,
-            test_duration=duration_seconds,
-        )
-    )
-    fd = engine.station_fail_detail
-    for item in failed_items:
-        conn.execute(
-            fd.insert().values(
-                device_id=device_id,
-                test_item=item or "/",
-                barcode=barcode or "/",
-                failed_at=db.utc_now_iso(),
-            )
-        )
+def apply_result(conn: Conn, **kwargs: Any) -> None:
+    """兼容旧调用：结果已由 TestRecord/TestRecordDetail 写入。"""
 
 
-def apply_test_start(
-    conn: Conn,
-    *,
-    device_id: str,
-    name: str,
-    barcode: str | None,
-    status_since: int,
-) -> None:
-    """设备上报测试开始：状态切换为测试中，保留其他统计字段。"""
-    ensure_device(conn, device_id, name)
-    values = {
-        "status": DEVICE_STATUS_TESTING,
-        "status_since": status_since,
-    }
-    if barcode:
-        values["barcode"] = barcode
-    conn.execute(
-        ss.update().where(ss.c.device_id == device_id).values(**values)
-    )
+def apply_test_start(conn: Conn, **kwargs: Any) -> None:
+    """兼容旧调用：测试中状态由设备状态和心跳维护，不再写汇总表。"""

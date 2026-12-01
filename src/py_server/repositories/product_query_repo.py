@@ -55,25 +55,28 @@ def list_workpieces(
 
     # 补入仅在 V1.3 整单报告中的工件（未走工件主表也能查询到）
     known = {r["workpiece"] for r in rows}
-    tr = eg.test_reports
-    rconds = []
-    if workpiece:
-        rconds.append(tr.c.barcode.contains(workpiece))
-    if date_from:
-        rconds.append(tr.c.created_at >= date_from)
-    if date_to:
-        rconds.append(tr.c.created_at <= date_to)
-    rstmt = select(tr).order_by(tr.c.created_at.desc()).limit(limit)
-    if rconds:
-        rstmt = rstmt.where(and_(*rconds))
+    report_rows = []
     with with_report_read_conn() as report_conn:
-        report_rows = rows_to_dicts(report_conn.execute(rstmt).fetchall())
+        query = {
+            "barcode": workpiece,
+            "testexecutetime_from": date_from,
+            "testexecutetime_to": date_to,
+            "limit": limit,
+        }
+        query = {key: value for key, value in query.items() if value is not None}
+        from . import report_details_store
+        for record in report_details_store.list_records(**query):
+            report_rows.append({
+                "barcode": record.get("Barcode") or "",
+                "result": record.get("Result") or "",
+                "station": record.get("Station") or "",
+                "created_at": record.get("CreateTime") or "",
+            })
     for report in report_rows:
         barcode = report["barcode"]
         if barcode in known:
             continue
         if product and product != "全部":
-            # 报告单没有 product 字段，无法按产品过滤，保持排除
             continue
         rows.append({
             "workpiece": barcode,
@@ -92,7 +95,11 @@ def list_workpieces(
 
     # 合并测试报告总览（统一测试报告库），用于测试工序筛选
     report_by_bc: dict[str, dict] = {}
-    for rr in report_details_store.list_overview(None):
+    overview_rows = []
+    with with_report_read_conn() as report_conn:
+        from . import report_query_store
+        overview_rows = report_query_store.list_report_index()
+    for rr in overview_rows:
         bc = rr.get("barcode")
         if bc and bc not in report_by_bc:
             report_by_bc[bc] = rr
@@ -108,7 +115,7 @@ def list_workpieces(
             r["product"] = r.get("product") or fr.get("componentcode") or ""
         rr = report_by_bc.get(bc)
         if rr:
-            r["test_step"] = rr.get("station") or ""
+            r["test_step"] = rr.get("step_no") or ""
             r["isfinalreport"] = rr.get("isfinalreport") or ""
 
     # 应用新增筛选
@@ -141,17 +148,12 @@ def get_workpiece(workpiece: str, conn: Conn | None = None) -> dict | None:
 
 
 def test_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
-    """按测试时间排序的测试履历。"""
+    """按测试时间排序的测试履历；来源为 TestRecord/TestRecordDetail。"""
+    from . import report_repo
     if conn is None:
         with with_report_read_conn() as c:
             return test_history(workpiece, c)
-    tr = eg.test_results
-    stmt = (
-        select(tr)
-        .where(tr.c.workpiece == workpiece)
-        .order_by(tr.c.tested_at.asc(), tr.c.id.asc())
-    )
-    return rows_to_dicts(conn.execute(stmt).fetchall())
+    return report_repo.list_reports(workpiece, conn)
 
 
 def product_route(product_model: str, conn: Conn | None = None) -> list[dict]:
@@ -215,5 +217,4 @@ def test_reports_history(workpiece: str, conn: Conn | None = None) -> list[dict]
         with with_report_read_conn() as c:
             return test_reports_history(workpiece, c)
     from . import report_repo
-
     return report_repo.list_reports(workpiece, conn)

@@ -44,24 +44,13 @@ def upstream_devices(conn: Conn, product: str, device_id: str) -> list[str]:
 
 
 def has_trusted_pass(conn: Conn, *, workpiece: str, device_id: str, product: str) -> bool:
-    """检查trusted_pass。"""
-    from sqlalchemy import func
-
-    tr = engine.test_results
-    stmt = (
-        select(func.count())
-        .select_from(tr)
-        .where(
-            tr.c.workpiece == workpiece,
-            tr.c.device_id == device_id,
-            tr.c.result == "PASS",
-            tr.c.trusted == 1,
-            tr.c.product == product,
-        )
-        .limit(1)
-    )
+    """检查前道设备是否已有 PASS 测试记录。"""
+    from . import report_details_store
     with with_report_read_conn() as report_conn:
-        return int(report_conn.execute(stmt).fetchone()[0]) > 0
+        records = report_details_store.list_records(
+            barcode=workpiece, station=device_id, result="PASS", limit=1, conn=report_conn
+        )
+        return any(str(r.get("ComponentCode") or "") == product for r in records)
 
 
 def list_devices(conn: Conn | None = None) -> list[str]:
@@ -77,10 +66,10 @@ def list_devices(conn: Conn | None = None) -> list[str]:
     from sqlalchemy import text
     stmt = union_all(q1, q3, q4).order_by(text('1'))
     devices = {str(row[0]) for row in conn.execute(stmt).fetchall()}
-    with with_report_read_conn() as report_conn:
-        devices.update(
-            str(row[0]) for row in report_conn.execute(
-                select(engine.test_results.c.device_id)
-            ).fetchall()
-        )
+    from . import report_details_store
+    devices.update(
+        str(row.get("Station") or "")
+        for row in report_details_store.list_records(limit=10000)
+        if row.get("Station")
+    )
     return sorted(devices)

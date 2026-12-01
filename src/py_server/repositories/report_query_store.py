@@ -1,23 +1,13 @@
-"""测试报告查询的只读聚合入口。
-
-路由只负责参数校验与响应形状；跨多个 db_<step>.db / TestReport.db 的扫描、
-筛选与明细定位统一放在 repository 层。
-"""
+"""测试记录查询的只读聚合入口。"""
 
 from __future__ import annotations
 
-import re
 from typing import Any, Iterator
-
-from sqlalchemy import text
 
 from .. import config, engine as eg
 from ..constants import ALL_OPTION, BOARD_LOCK, BOARD_NORMAL, RESULT_FAIL, RESULT_PASS, TRUE_TEXT
 from . import master_data_repo, report_details_store
 from .base import with_read_conn
-
-_STEP_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
-_TABLE_RE = re.compile(r"SN_[0-9A-Za-z_]{1,40}_[0-9a-f]{16}")
 
 
 def report_engines() -> Iterator[tuple[str, Any]]:
@@ -25,75 +15,121 @@ def report_engines() -> Iterator[tuple[str, Any]]:
     yield "", eg.get_details_engine()
 
 
-def step_exists(step_no: str) -> bool:
-    """执行 step_exists。"""
-    if not _STEP_NAME_RE.fullmatch(step_no or ""):
-        return False
-    with with_read_conn() as conn:
-        row = conn.execute(
-            text("SELECT step_name FROM steps WHERE step_no = :sn"), {"sn": step_no}
-        ).fetchone()
-    return row is not None
+def _record_to_row(record: dict[str, Any]) -> dict[str, Any]:
+    """把 TestRecord 字段映射为 UI 当前使用的报告行结构。"""
+    failed_steps: list[str] = []
+    try:
+        import json
+
+        value = record.get("FailTestSteps") or "[]"
+        parsed = json.loads(value) if isinstance(value, str) else value
+        if isinstance(parsed, list):
+            failed_steps = [str(item) for item in parsed]
+    except (TypeError, ValueError):
+        failed_steps = []
+    return {
+        "id": record.get("Id"),
+        "Id": record.get("Id"),
+        "barcode": record.get("Barcode") or "",
+        "Barcode": record.get("Barcode") or "",
+        "componentcode": record.get("ComponentCode") or "",
+        "ComponentCode": record.get("ComponentCode") or "",
+        "station": record.get("Station") or "",
+        "Station": record.get("Station") or "",
+        "fixturecode": record.get("FixtureCode") or "/",
+        "traycode": record.get("TrayCode") or "/",
+        "programname": record.get("ProgramName") or "",
+        "programversion": record.get("ProgramVersion") or "",
+        "testexecutetime": record.get("TestExecuteTime") or "",
+        "testlongtime": record.get("TestLongTime") or "",
+        "result": record.get("Result") or "",
+        "Result": record.get("Result") or "",
+        "isfinalreport": record.get("IsFinalReport") or "false",
+        "IsFinalReport": record.get("IsFinalReport") or "false",
+        "failed_step": ",".join(failed_steps),
+        "FailedTestSteps": failed_steps,
+        "FailCount": int(record.get("FailCount") or 0),
+        "source_db": config.details_db_path().name,
+    }
 
 
 def list_report_index(barcode: str | None = None, step_no: str | None = None) -> list[dict]:
-    """列出report_index。"""
-    rows: list[dict] = report_details_store.list_overview(barcode, step_no=step_no)
-    rows.sort(key=lambda row: row.get("id", 0), reverse=True)
-    return rows
+    """按条码和工序列出测试记录。"""
+    records = report_details_store.list_records(barcode=barcode)
+    rows = [_record_to_row(record) for record in records]
+    return [row for row in rows if not step_no or _record_step_no(row) == step_no]
+
+
+def _record_step_no(row: dict[str, Any]) -> str:
+    """从测试明细推导工序号；无法推导时返回空字符串。"""
+    details = report_details_store.list_details(int(row["id"]))
+    for detail in details:
+        step = str(detail.get("TestStep") or "")
+        if step.startswith("S"):
+            digits = ""
+            for char in step[1:]:
+                if not char.isdigit():
+                    break
+                digits += char
+            if digits:
+                return str(int(digits))
+    return ""
 
 
 def list_details(table: str, step_no: str | None = None) -> list[dict]:
-    """按总览表名读明细；非法表名直接返回空列表。"""
-    if not _TABLE_RE.fullmatch(table or ""):
+    """兼容旧调用：table 可为数字 RecordId 或旧 SN_<...> 表名。"""
+    try:
+        record_id = int(table)
+    except (TypeError, ValueError):
+        return _list_details_by_legacy_table(table)
+    return report_details_store.list_details(record_id)
+
+
+def _list_details_by_legacy_table(table: str) -> list[dict]:
+    """旧 SN_<step>_<barcode>_<hash> 表名映射为按条码查询最新记录明细。"""
+    parts = str(table or "").split("_")
+    if len(parts) < 4 or parts[0] != "SN":
         return []
-    return report_details_store.list_details_by_table(table)
+    barcode = parts[2]
+    records = report_details_store.list_records(barcode=barcode, limit=1)
+    if not records:
+        return []
+    return report_details_store.list_details(int(records[0]["Id"]))
 
 
 def latest_traycodes() -> list[dict]:
-    """按条码返回最后一次测试上报的托盘码（产品查询展示用）。"""
-    rows: list[dict] = report_details_store.list_overview(None)
-    latest: dict[str, tuple[str, str, int]] = {}
+    """按条码返回最后一次测试上报的载具号。"""
+    rows = report_details_store.list_records(limit=10000)
+    latest: dict[str, tuple[str, int]] = {}
     for row in rows:
-        barcode = str(row.get("barcode") or "")
+        barcode = str(row.get("Barcode") or "")
         if not barcode:
             continue
-        key = (
-            str(row.get("testexecutetime") or ""),
-            str(row.get("traycode") or ""),
-            int(row.get("id") or 0),
-        )
-        if barcode not in latest or key > latest[barcode]:
+        key = (str(row.get("TrayCode") or "/"), int(row.get("Id") or 0))
+        if barcode not in latest or key[1] > latest[barcode][1]:
             latest[barcode] = key
     return [
-        {"barcode": barcode, "traycode": value[1]}
+        {"barcode": barcode, "traycode": value[0]}
         for barcode, value in sorted(latest.items())
     ]
 
 
 def filter_options() -> dict:
-    """测试报告筛选选项：产品/条码/托盘/设备来自工序报告库。"""
-    products: set[str] = set()
-    barcodes: set[str] = set()
-    traycodes: set[str] = set()
-    fixturecodes: set[str] = set()
-    stations: set[str] = set()
+    """测试报告筛选选项。"""
+    records = report_details_store.list_records(limit=10000)
+    products = {str(r.get("ComponentCode") or "") for r in records}
+    barcodes = {str(r.get("Barcode") or "") for r in records}
+    traycodes = {str(r.get("TrayCode") or "") for r in records}
+    fixturecodes = {str(r.get("FixtureCode") or "") for r in records}
+    stations = {str(r.get("Station") or "") for r in records}
     step_values: set[str] = set()
-    for row in report_details_store.list_overview(None):
-        step_value = str(row.get("step_no") or "").strip()
-        if step_value:
-            step_values.add(step_value)
-        for target, key in (
-            (products, "componentcode"),
-            (barcodes, "barcode"),
-            (traycodes, "traycode"),
-            (fixturecodes, "fixturecode"),
-            (stations, "station"),
-        ):
-            value = str(row.get(key) or "").strip()
-            if value:
-                target.add(value)
-
+    for record in records:
+        row = _record_to_row(record)
+        step = _record_step_no(row)
+        if step:
+            step_values.add(step)
+    for values in (products, barcodes, traycodes, fixturecodes, stations, step_values):
+        values.discard("")
     step_names = {
         str(row.get("step_no") or ""): str(row.get("step_name") or "")
         for row in master_data_repo.list_steps()
@@ -109,14 +145,11 @@ def filter_options() -> dict:
         if step_no
     ]
     if default_path.exists():
-        steps.insert(
-            0,
-            {
-                "step_no": "",
-                "step_name": f"默认库（{default_path.name}）",
-                "db_name": default_path.name,
-            },
-        )
+        steps.insert(0, {
+            "step_no": "",
+            "step_name": f"默认库（{default_path.name}）",
+            "db_name": default_path.name,
+        })
     return {
         "products": sorted(products),
         "barcodes": sorted(barcodes),
@@ -140,44 +173,34 @@ def query_reports(
     last_report_device: str | None = None,
     limit: int = 200,
 ) -> list[dict]:
-    """查询reports。"""
-    if step_no and not _STEP_NAME_RE.fullmatch(step_no):
-        return []
+    """按条码、工位、结果和时间等条件查询测试记录。"""
+    records = report_details_store.list_records(
+        barcode=barcode,
+        station=last_report_device,
+        result=result,
+        limit=limit,
+    )
+    rows = [_record_to_row(record) for record in records]
+    if step_no:
+        rows = [row for row in rows if _record_step_no(row) == step_no]
     filtered: list[dict] = []
-    for row in report_details_store.list_overview(barcode, step_no=step_no):
-        if product and str(row.get("componentcode") or "") != product:
+    for row in rows:
+        if product and row["componentcode"] != product:
             continue
-        if traycode and str(row.get("traycode") or "") != traycode:
+        if traycode and row["traycode"] != traycode:
             continue
-        if fixturecode and str(row.get("fixturecode") or "/") != fixturecode:
+        if fixturecode and row["fixturecode"] != fixturecode:
             continue
-        if result and str(row.get("result") or "") != result:
-            continue
-        if isfinalreport and str(row.get("isfinalreport") or "false").lower() != isfinalreport.lower():
-            continue
-        if last_report_device and str(row.get("station") or "") != last_report_device:
-            continue
-        item = dict(row)
-        report_step = str(item.get("step_no") or "").strip()
-        item["step_no"] = report_step or (step_no or "")
-        item["source_db"] = config.details_db_path().name
-        if step_no and report_step and report_step != str(step_no):
+        if isfinalreport and row["isfinalreport"].lower() != isfinalreport.lower():
             continue
         if board_status:
-            report_result = str(item.get("result") or "")
-            is_final = str(item.get("isfinalreport") or "").lower() == TRUE_TEXT
-            if board_status == BOARD_NORMAL and (report_result != RESULT_PASS or is_final):
+            is_final = row["isfinalreport"].lower() == TRUE_TEXT
+            if board_status == BOARD_NORMAL and (row["result"] != RESULT_PASS or is_final):
                 continue
-            if board_status == BOARD_LOCK and report_result != RESULT_FAIL:
+            if board_status == BOARD_LOCK and row["result"] != RESULT_FAIL:
                 continue
             if board_status == "final" and not is_final:
                 continue
-        filtered.append(item)
-    filtered.sort(
-        key=lambda row: (
-            str(row.get("testexecutetime") or ""),
-            int(row.get("id") or 0),
-        ),
-        reverse=True,
-    )
+        filtered.append(row)
+    filtered.sort(key=lambda row: (row["testexecutetime"], row["id"]), reverse=True)
     return filtered[:limit]

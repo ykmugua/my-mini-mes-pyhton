@@ -82,12 +82,7 @@ def _clear_all() -> None:
         for table in (engine.workpieces, engine.unlock_logs, engine.active_products):
             conn.execute(delete(table))
     with with_report_conn() as conn:
-        for table in (
-            engine.test_results,
-            engine.test_reports,
-            engine.station_summary,
-            engine.station_fail_detail,
-        ):
+        for table in (engine.test_records, engine.test_record_details):
             conn.execute(delete(table))
 
 
@@ -194,29 +189,20 @@ def seed_test_reports() -> None:
             report["created_at"] = t.astimezone(timezone.utc).isoformat(timespec="seconds")
             reports.append((report, details))
 
-    from sqlalchemy import delete
-
-    from .engine import test_reports
     from .repositories import report_details_store, workpiece_repo
 
-    report_details_store.drop_all_tables()
     product_flow_store.reset_all()
     with with_report_conn() as conn:
-        conn.execute(delete(test_reports))
         for report, details in reports:
-            main_report = {k: v for k, v in report.items() if k != "traycode"}
-            main_report.pop("step_no", None)
-            detail_table = report_repo.insert_report(
-                conn, report=main_report, details=details, step_no=report["step_no"]
-            )
-            failed_steps = [d["TestStep"] for d in details if d["TestResult"] == "false"]
-            overview_report = dict(report)
-            report_details_store.insert_overview(
-                overview_report,
-                ",".join(failed_steps),
-                step_no=report["step_no"],
-                details_table=detail_table,
-                conn=conn.raw,
+            record = dict(report)
+            record["traycode"] = str(report.get("traycode") or "/")
+            record["fixturecode"] = "/"
+            record["programname"] = str(report.get("programname") or "")
+            record["programversion"] = str(report.get("programversion") or "")
+            report_repo.insert_report(
+                conn,
+                report=record,
+                details=details,
             )
 
     for report, _details in reports:
@@ -252,45 +238,6 @@ def seed_test_reports() -> None:
                 )
             )
 
-
-def seed_station_summary() -> None:
-    """演示数据：监控看板用的 station_summary 汇总表。"""
-    import time
-    now_ts = int(time.time())
-    # (name, status, barcode, total, first_pass, retest, fail, 时长秒)
-    # 通过/失败: 时长=测试用时; 其他: 时长=已在此状态持续时间
-    now_name = {
-        "TEST-01": ("上电测试机", "测试中", "SN202611170001", 128, 118, 6, 4, 35),
-        "TEST-01B": ("上电测试机B", "通过", "SN202611170002", 256, 240, 10, 6, 42),
-        "TEST-02": ("功能测试机", "空闲", "无条码", 95, 90, 3, 2, 180),
-        "TEST-03": ("终检机", "失败", "SN202611170004", 40, 34, 2, 4, 58),
-        "TEST-03B": ("终检机B", "通过", "SN202611170005", 77, 70, 4, 3, 30),
-        "TEST-02B": ("功能测试机B", "测试中", "SN202611170006", 60, 55, 3, 2, 20),
-    }
-    with with_report_conn() as conn:
-        conn.execute(engine.station_summary.delete())
-        for device_id, (name, status, barcode, total, first_pass, retest, fail, seconds) in now_name.items():
-            conn.execute(engine.station_summary.insert().values(
-                device_id=device_id, name=name, status=status, barcode=barcode,
-                total=total, first_pass=first_pass, retest_pass=retest, fail=fail,
-                status_since=now_ts - seconds, test_duration=seconds,
-            ))
-        # 失败项明细演示数据（后端维护，前端只读）
-        conn.execute(engine.station_fail_detail.delete())
-        fail_rows = [
-            ("TEST-01", "上电电流超限", "SN202611169901"),
-            ("TEST-01", "绝缘阻抗低", "SN202611169902"),
-            ("TEST-02", "功能项F3失败", "SN202611169903"),
-            ("TEST-02", "通信超时", "SN202611169904"),
-            ("TEST-03", "耐压测试失败", "SN202611170004"),
-            ("TEST-03", "包装标签缺失", "SN202611170041"),
-            ("TEST-03", "外观划痕", "SN202611170042"),
-        ]
-        for dev, item, bc in fail_rows:
-            conn.execute(engine.station_fail_detail.insert().values(
-                device_id=dev, test_item=item, barcode=bc,
-                failed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(timespec="seconds"),
-            ))
 
 def seed(reset: bool = False, with_demo: bool = False) -> None:
     """执行 seed。"""
@@ -349,7 +296,6 @@ def seed(reset: bool = False, with_demo: bool = False) -> None:
 
     # 主数据（app_pages 页面）：工序/设备/程序/产品
     master_seed.seed_master_data()
-    seed_station_summary()
     seed_test_reports()
 
     if with_demo:

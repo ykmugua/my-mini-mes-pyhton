@@ -7,6 +7,7 @@ from typing import Any
 
 from .. import constants
 from ..repositories import device_heartbeat_repo
+from ..repositories import runtime_state
 
 
 def resolve_display_status(
@@ -26,6 +27,8 @@ def resolve_display_status(
     status_since = summary.get("status_since")
     test_duration = int(summary.get("test_duration") or 0)
     last_seen = device_heartbeat_repo.last_seen_at(str(summary.get("device_id") or ""))
+    device_id = str(summary.get("device_id") or "")
+    testing_since = runtime_state.testing_since(device_id)
 
     if not enabled:
         return {"status": constants.DEVICE_STATUS_DISABLED, "elapsed": None, "show_timer": False}
@@ -34,6 +37,10 @@ def resolve_display_status(
 
     if raw_status == constants.DEVICE_STATUS_TESTING:
         elapsed = max(0, now - int(status_since)) if status_since else 0
+        return {"status": constants.DEVICE_STATUS_TESTING, "elapsed": elapsed, "show_timer": True}
+
+    if testing_since is not None:
+        elapsed = max(0, now - int(testing_since))
         return {"status": constants.DEVICE_STATUS_TESTING, "elapsed": elapsed, "show_timer": True}
 
     if raw_status in (constants.STATUS_PASS_TEXT, constants.STATUS_FAIL_TEXT) and status_since:

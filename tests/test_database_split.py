@@ -44,7 +44,12 @@ def test_split_databases_keep_their_own_tables(isolated):
         ).fetchall()}
     assert "flow_table" not in route_columns
     assert "flow_table" not in lock_columns
-    assert {"test_results", "test_reports", "station_summary", "station_fail_detail"}.issubset(report_tables)
+    assert report_tables == {"TestRecord", "TestRecordDetail"}
+    with with_report_conn() as conn:
+        record_columns = {row[1] for row in conn.execute(
+            text("PRAGMA table_info(TestRecord)")
+        ).fetchall()}
+    assert "StepNo" not in record_columns
 
 
 def test_flow_only_lock_is_listed_and_can_be_unlocked(client, isolated):
@@ -54,7 +59,7 @@ def test_flow_only_lock_is_listed_and_can_be_unlocked(client, isolated):
         componentcode="P1",
         traycode="/",
         board_status="lock",
-        step_no="2",
+        step_no="",
         next_step="LOCK",
         device="D1",
         note="test fail",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from py_server import db
 from py_server.constants import DETAIL_RESULT_FAIL, DETAIL_RESULT_PASS
 
 SHA_A = "a" * 64
@@ -46,6 +47,7 @@ def push_result(
 ) -> dict:
     """通过 V1.3 整单接口上报一条测试结果（测试辅助）。"""
     passed = result == "PASS"
+    submitted_at = tested_at or db.utc_now_iso()
     payload = {
         "barcode": workpiece,
         "componentcode": product or "P1",
@@ -54,7 +56,7 @@ def push_result(
         "traycode": "/",
         "programname": "TEST-PROGRAM",
         "programversion": program_version,
-        "testexecutetime": _to_protocol_time(tested_at),
+        "testexecutetime": _to_protocol_time(submitted_at),
         "testlongtime": "00:00:01.000",
         "result": result,
         "isfinalreport": "false",

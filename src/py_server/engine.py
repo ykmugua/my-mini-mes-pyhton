@@ -13,6 +13,7 @@ from pathlib import Path
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -128,30 +129,6 @@ unlock_logs = Table(
     sqlite_autoincrement=True,
 )
 Index("idx_unlock_logs_time", unlock_logs.c.unlocked_at)
-
-test_results = Table(
-    "test_results",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True, nullable=True),
-    Column("workpiece", Text, nullable=False),
-    Column("device_id", Text, nullable=False),
-    Column("product", Text),
-    Column("program_version", Text),
-    Column("program_sha256", Text),
-    Column("test_item", Text, nullable=False),
-    Column("measured_value", Text),
-    Column("result", Text, nullable=False),
-    Column("tested_at", Text, nullable=False),
-    Column("reported_at", Text, nullable=False),
-    Column("trusted", Integer, nullable=False, server_default="1"),
-    Column("untrusted_reason", Text),
-    CheckConstraint("result IN ('PASS', 'FAIL')"),
-    UniqueConstraint("workpiece", "device_id", "test_item"),
-    sqlite_autoincrement=True,
-)
-Index("idx_results_reported", test_results.c.reported_at)
-Index("idx_results_device", test_results.c.device_id, test_results.c.reported_at)
-Index("idx_results_workpiece", test_results.c.workpiece)
 
 variables = Table(
     "variables",
@@ -301,54 +278,52 @@ process_step_resources = Table(
 )
 
 
-# V1.3 整单测试结果上报：主表（一次上报一单）
-test_reports = Table(
-    "test_reports",
+# 统一测试记录主表：一次测试上报一行。
+test_records = Table(
+    "TestRecord",
     metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True, nullable=True),
-    Column("request_id", Text, nullable=False, unique=True),
-    Column("barcode", Text, nullable=False),
-    Column("componentcode", Text, nullable=False),
-    Column("station", Text, nullable=False),
-    Column("fixturecode", Text, nullable=False, default="/", server_default="/"),
-    Column("programname", Text, nullable=False),
-    Column("programversion", Text, nullable=False),
-    Column("testexecutetime", Text, nullable=False),
-    Column("testlongtime", Text, nullable=False),
-    Column("result", Text, nullable=False),
-    Column("isfinalreport", Text, nullable=False, default="false", server_default="false"),
-    Column("created_at", Text, nullable=False),
+    Column("Id", Integer, primary_key=True, autoincrement=True, nullable=True),
+    Column("TestNo", Text, nullable=False, unique=True),
+    Column("Barcode", Text, nullable=False),
+    Column("ComponentCode", Text, nullable=False),
+    Column("Station", Text, nullable=False),
+    Column("FixtureCode", Text, nullable=False, default="/", server_default="/"),
+    Column("TrayCode", Text, nullable=False, default="/", server_default="/"),
+    Column("ProgramName", Text, nullable=False),
+    Column("ProgramVersion", Text, nullable=False),
+    Column("TestExecuteTime", Text, nullable=False),
+    Column("TestLongTime", Text, nullable=False),
+    Column("Result", Text, nullable=False),
+    Column("IsFinalReport", Text, nullable=False, default="false", server_default="false"),
+    Column("FailCount", Integer, nullable=False, default=0, server_default="0"),
+    Column("FailTestSteps", Text, nullable=False, default="[]", server_default="[]"),
+    Column("CreateTime", Text, nullable=False),
     sqlite_autoincrement=True,
 )
 
-# 产线工站监控汇总表（业务后端维护，前端只读）
-station_summary = Table(
-    "station_summary",
+# 统一测试记录明细：每个测试步骤一行，通过 RecordId 关联 TestRecord.Id。
+test_record_details = Table(
+    "TestRecordDetail",
     metadata,
-    Column("device_id", Text, primary_key=True, nullable=True),
-    Column("name", Text, nullable=False, default="", server_default=""),
-    Column("status", Text, nullable=False, default="禁用", server_default="禁用"),
-    Column("barcode", Text, nullable=False, default="无条码", server_default="无条码"),
-    Column("total", Integer, nullable=False, default=0, server_default="0"),
-    Column("first_pass", Integer, nullable=False, default=0, server_default="0"),
-    Column("retest_pass", Integer, nullable=False, default=0, server_default="0"),
-    Column("fail", Integer, nullable=False, default=0, server_default="0"),
-    Column("status_since", Integer),          # 当前状态开始时间（unix 秒）
-    Column("test_duration", Integer),          # 最近一次测试用时（秒），通过/失败时显示
-)
-
-
-# 失败项明细（后端维护，前端只读；供看板「详细」页签展示）
-station_fail_detail = Table(
-    "station_fail_detail",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True, nullable=True),
-    Column("device_id", Text, nullable=False),
-    Column("test_item", Text, nullable=False),
-    Column("barcode", Text, nullable=False),
-    Column("failed_at", Text),
+    Column("Id", Integer, primary_key=True, autoincrement=True, nullable=True),
+    Column("RecordId", Integer, nullable=False),
+    Column("TestItem", Text, nullable=False),
+    Column("TestStep", Text, nullable=False),
+    Column("StandardValue", Text, nullable=False),
+    Column("UpperValue", Text, nullable=False),
+    Column("LowerValue", Text, nullable=False),
+    Column("MeasureValue", Text, nullable=False),
+    Column("TestResult", Text, nullable=False),
+    Column("TestBeginTime", Text, nullable=False),
+    Column("TestEndTime", Text, nullable=False),
+    ForeignKeyConstraint(["RecordId"], ["TestRecord.Id"], ondelete="CASCADE"),
     sqlite_autoincrement=True,
 )
+Index("idx_test_record_barcode", test_records.c.Barcode)
+Index("idx_test_record_station", test_records.c.Station)
+Index("idx_test_record_result", test_records.c.Result)
+Index("idx_test_record_time", test_records.c.TestExecuteTime)
+Index("idx_test_record_detail_record_id", test_record_details.c.RecordId)
 
 # 设备心跳：由设备端周期上报，供看板判断在线/离线
 device_heartbeats = Table(
@@ -366,7 +341,7 @@ report_metadata = MetaData()
 for _table in (workpieces, active_products, unlock_logs):
     _table.to_metadata(product_flow_metadata)
     metadata.remove(_table)
-for _table in (test_results, test_reports, station_summary, station_fail_detail):
+for _table in (test_records, test_record_details):
     _table.to_metadata(report_metadata)
     metadata.remove(_table)
 
@@ -466,9 +441,11 @@ def reset_for_tests() -> None:
 
 def init_schema() -> None:
     """创建缺失的表，并为旧库补充新增列。"""
+    _drop_legacy_test_tables(get_details_engine())
     metadata.create_all(get_engine())
     product_flow_metadata.create_all(get_product_flow_engine())
     report_metadata.create_all(get_details_engine())
+    _drop_test_record_step_no(get_details_engine())
     _ensure_column(
         get_engine(),
         process_step_resources,
@@ -476,7 +453,6 @@ def init_schema() -> None:
         "TEXT",
         "",
     )
-    _ensure_column(get_details_engine(), test_reports, "fixturecode", "TEXT", "/")
     _rebuild_products_if_needed(get_engine())
     _rebuild_devices_if_needed(get_engine())
     _rebuild_active_products_if_needed(get_product_flow_engine())
@@ -485,13 +461,47 @@ def init_schema() -> None:
         get_product_flow_engine(),
         ("workpieces", "active_products", "unlock_logs"),
     )
-    _migrate_table_group(
-        get_engine(),
-        get_details_engine(),
-        ("test_results", "test_reports", "station_summary", "station_fail_detail"),
-    )
     from .repositories.product_flow_store import ensure_overview_table
     ensure_overview_table()
+
+
+def _drop_legacy_test_tables(engine) -> None:
+    """删除旧测试报告分表及其数据；测试历史以新 TestRecord 表为准。"""
+    from sqlalchemy import text
+
+    with engine.begin() as conn:
+        names = [
+            row[0]
+            for row in conn.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+        ]
+        legacy = [
+            name for name in names
+            if name == "test_reports"
+            or name == "test_results"
+            or name == "station_summary"
+            or name == "station_fail_detail"
+            or name.startswith("report_index_")
+            or (
+                name.startswith("SN_")
+                and len(name.rsplit("_", 1)[-1]) == 16
+                and all(ch in "0123456789abcdef" for ch in name.rsplit("_", 1)[-1])
+            )
+        ]
+        for name in legacy:
+            conn.execute(text(f'DROP TABLE IF EXISTS "{name}"'))
+
+
+def _drop_test_record_step_no(engine) -> None:
+    """移除 TestRecord.StepNo；历史记录保留，工序不再作为主表字段存储。"""
+    with engine.begin() as conn:
+        columns = [
+            row[1]
+            for row in conn.exec_driver_sql('PRAGMA table_info("TestRecord")').fetchall()
+        ]
+        if "StepNo" in columns:
+            conn.exec_driver_sql('ALTER TABLE "TestRecord" DROP COLUMN "StepNo"')
 
 
 def _migrate_table_group(source_engine, target_engine, table_names: tuple[str, ...]) -> None:

@@ -116,10 +116,11 @@ def test_v1_upload_master_detail_history(client):
 def test_v1_upload_writes_overview(client):
     response = client.post("/api/v1/test-results", json=_payload())
     assert response.json()["code"] == "200"
-    overview = report_details_store.list_overview("SN-V1-001")
+    overview = report_details_store.list_reports("SN-V1-001")
     assert overview
     row = overview[0]
-    assert row["isfinalreport"] == "true"
-    assert row["details_table"].startswith("SN_")
-    assert len(row["details_table"].rsplit("_", 1)[-1]) == 16
-    assert row["failed_step"] == "S1"
+    assert row["IsFinalReport"] == "true"
+    assert row["FailCount"] == 1
+    assert row["FailTestSteps"] == '["S1"]'
+    assert len(row["details"]) == 1
+    assert row["details"][0]["TestStep"] == "S1"

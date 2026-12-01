@@ -1,7 +1,7 @@
 """用例：MES V1.3 整单测试结果上报。
 
-入库分两张表：test_reports（整单主表）+ test_report_details（明细子表），
-通过 report_id 关联；幂等键 request_id 在主表唯一。
+入库写入 TestRecord（整单主表）与 TestRecordDetail（明细子表），
+通过 RecordId 关联；幂等键 TestNo 在主表唯一。
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ from ..constants import (
 from ..repositories import (
     active_product_repo,
     product_flow_store,
-    report_details_store,
     report_repo,
     report_route,
-    station_repo,
+    runtime_state,
+    workpiece_repo,
 )
 from ..repositories.base import (
     with_product_flow_read_conn,
@@ -77,6 +77,7 @@ def execute(
     """整单入库（主子表）+ 汇总维护；同一 request_id 重复提交幂等。"""
     barcode = payload["barcode"].strip()
     station = payload["station"].strip()
+    runtime_state.clear_testing(station)
     fixturecode = str(payload.get("fixturecode") or "/").strip() or "/"
     request_id = "|".join([
         barcode,
@@ -137,18 +138,10 @@ def execute(
                     "fail_next_step": str(route.get("fail_next_step") or NEXT_LOCK),
                 }
     step_no = str(step_info["step_no"]) if step_info else ""
-    report_engine = eg.get_details_engine()
-
-    # 复测判定：同一条码主表已有记录即为复测
+    # 复测判定：同一条码已有测试记录即为复测
+    # 注意：内部单条上报只维护工件可信/联锁状态，不写 TestRecord。
     with with_report_conn() as conn:
-        from sqlalchemy import func, select
-
-        from ..engine import test_reports
-
-        exists_retest = conn.execute(
-            select(func.count()).select_from(test_reports).where(test_reports.c.barcode == barcode)
-        ).fetchone()[0] > 0
-        is_retest = exists_retest
+        is_retest = report_repo.has_barcode(conn, barcode)
 
     # 每条明细作为一条内部结果上报（保留原有可信性/联锁链路）
     for detail in details:
@@ -179,6 +172,7 @@ def execute(
         "testlongtime": payload["testlongtime"],
         "result": result,
         "isfinalreport": is_final_report,
+        "traycode": str(payload.get("traycode") or "/"),
         "created_at": db.utc_now_iso(),
     }
     detail_rows = [
@@ -195,23 +189,10 @@ def execute(
         }
         for d in details
     ]
-    detail_table = ""
     with with_report_conn() as conn:
-        detail_table = report_repo.insert_report(
-            conn, report=report, details=detail_rows, step_no=step_no, report_engine=report_engine
+        report_repo.insert_report(
+            conn, report=report, details=detail_rows
         )
-    # 总览表（details.db）：failed_step = 失败项 TestStep（成功为空）
-    failed_steps = [d["TestStep"] for d in details if d["TestResult"] == DETAIL_RESULT_FAIL]
-    overview_report = dict(report)
-    overview_report["traycode"] = str(payload.get("traycode") or "")
-    overview_report["fixturecode"] = fixturecode
-    report_details_store.insert_overview(
-        overview_report,
-        ",".join(failed_steps),
-        step_no=step_no,
-        details_table=detail_table,
-        engine=report_engine,
-    )
 
     # 写产品流转库（当前状态 + 流转记录）
     if step_info and is_final_report == FINAL_REPORT_TRUE:
@@ -272,21 +253,6 @@ def execute(
                 operator="测试终态自动释放",
                 now=db.utc_now_iso(),
             )
-
-    # 维护看板汇总
-    failed_items = [d["TestItem"] for d in details if d["TestResult"] == DETAIL_RESULT_FAIL]
-    with with_report_conn() as conn:
-        station_repo.apply_result(
-            conn,
-            device_id=device_id,
-            name=station,
-            barcode=barcode,
-            result=result,
-            is_retest=is_retest,
-            duration_seconds=duration,
-            status_since=now_ts,
-            failed_items=failed_items,
-        )
 
     return {
         "success": True,

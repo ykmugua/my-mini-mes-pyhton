@@ -1,20 +1,22 @@
-"""V1.3 整单上报：主表写主库，明细写独立详情库（每产品一张表）。"""
+"""测试记录仓储入口：统一写入 TestRecord/TestRecordDetail。"""
 
 from __future__ import annotations
 
-from .. import engine as eg
-from . import report_details_store, report_route
-from .base import Conn, rows_to_dicts
+from . import report_details_store
+from .base import Conn
 
 
 def get_by_request_id(conn: Conn, request_id: str) -> dict | None:
-    """获取by_request_id。"""
-    from sqlalchemy import select
-
-    row = conn.execute(
-        select(eg.test_reports).where(eg.test_reports.c.request_id == request_id)
-    ).fetchone()
-    return dict(row) if row is not None else None
+    """按 V1.3 业务幂等键查询测试记录。"""
+    record = report_details_store.get_by_test_no(conn, request_id)
+    if record is None:
+        return None
+    return {
+        "request_id": record.get("TestNo") or "",
+        "barcode": record.get("Barcode") or "",
+        "station": record.get("Station") or "",
+        "result": record.get("Result") or "",
+    }
 
 
 def insert_report(
@@ -22,40 +24,46 @@ def insert_report(
     *,
     report: dict,
     details: list[dict],
-    step_no: str | int | None = None,
     report_engine=None,
-) -> str:
-    """插入主表（主库事务）+ 明细（单库按工序隔离）；返回明细表名。"""
-    conn.execute(eg.test_reports.insert().values(**report))
-    report_id = conn.lastrowid
-    if report_id is None:
-        from sqlalchemy import select
-
-        row = conn.execute(
-            select(eg.test_reports.c.id).where(eg.test_reports.c.request_id == report["request_id"])
-        ).fetchone()
-        report_id = int(row[0]) if row is not None else None
-    if report_id is None:
-        raise RuntimeError("failed to get inserted report id")
-    # 明细写入统一 TestReport.db；同一工序内按条码分表
-    return report_details_store.insert_details(
-        report["barcode"],
-        details,
-        step_no=step_no,
-        engine=report_engine,
-        conn=conn.raw,
+) -> int:
+    """写入统一测试记录主子表，返回主表 Id。"""
+    return report_details_store.insert_record(
+        conn,
+        test_no=report["request_id"],
+        barcode=report["barcode"],
+        componentcode=report["componentcode"],
+        station=report["station"],
+        fixturecode=report.get("fixturecode") or "/",
+        traycode=report.get("traycode") or "/",
+        programname=report["programname"],
+        programversion=report["programversion"],
+        testexecutetime=report["testexecutetime"],
+        testlongtime=report["testlongtime"],
+        result=report["result"],
+        isfinalreport=report["isfinalreport"],
+        create_time=report["created_at"],
+        details=details,
     )
 
 
 def list_reports(barcode: str, conn: Conn, limit: int = 50, report_engine=None) -> list[dict]:
-    """按条码查询整单（新到旧），每单带 details 列表（来自独立明细库）。"""
-    from sqlalchemy import select
+    """按条码查询测试记录及明细。"""
+    records = report_details_store.list_reports(barcode, conn=conn, limit=limit)
+    for record in records:
+        record["request_id"] = record.get("TestNo") or ""
+        record["barcode"] = record.get("Barcode") or ""
+        record["componentcode"] = record.get("ComponentCode") or ""
+        record["station"] = record.get("Station") or ""
+        record["fixturecode"] = record.get("FixtureCode") or "/"
+        record["programname"] = record.get("ProgramName") or ""
+        record["programversion"] = record.get("ProgramVersion") or ""
+        record["testexecutetime"] = record.get("TestExecuteTime") or ""
+        record["testlongtime"] = record.get("TestLongTime") or ""
+        record["result"] = record.get("Result") or ""
+        record["isfinalreport"] = record.get("IsFinalReport") or "false"
+    return records
 
-    tr = eg.test_reports
-    rows = conn.execute(
-        select(tr).where(tr.c.barcode == barcode).order_by(tr.c.id.desc()).limit(limit)
-    ).fetchall()
-    reports = rows_to_dicts(rows)
-    for report in reports:
-        report["details"] = report_details_store.list_details(barcode, engine=report_engine)
-    return reports
+
+def has_barcode(conn: Conn, barcode: str) -> bool:
+    """判断条码是否已有测试记录。"""
+    return report_details_store.has_barcode(conn, barcode)
