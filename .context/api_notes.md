@@ -27,3 +27,9 @@ UI 解锁数据链路：`GET /api/ui/workpieces/locked` 现在合并 ProductFlow
 GET /api/ui/product/flow-details 现在使用 barcode 查询参数（原 flow_table 已删除），返回字段不含 flow_table。
 
 V1.3 测试终态（isfinalreport=true 且 LOCK/FINAL）现在只释放条码对应的当前在制工件；同载具其他工件不受影响。手动载具解绑仍然是整盘动作。
+
+TestReport.db 新表字段使用用户指定大小写（Id/TestNo/...），查询仓储把新字段映射为 UI 既有小写结构，避免改 UI/API 入参。旧表数据按用户要求直接删除，不做迁移。
+
+GET /api/ui/product/report-query 仍接受 step_no 参数，但 TestRecord 不再存储 StepNo；筛选由查询层从明细 TestStep（如 S1_01）推导。
+
+POST /api/device/test-start 的状态不再写入数据库，仅在当前 FastAPI 进程内记录，并影响 /api/ui/stations/{device}/status 显示；服务重启后该状态清空。

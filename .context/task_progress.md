@@ -31,3 +31,9 @@
 完成 F_* 兼容清理：生产库 F_* 表 0 张，flow_table 列 0 个，product_route_log 103 条，product_lock_log 31 条，product_overview 16 条；全量测试 139 passed。
 
 完成多载荷单件释放修复，全量测试 140 passed，8000/8501 已重启。
+
+完成 TestRecord/TestRecordDetail 存储重构，旧测试报告分表已清除，全量测试 140 passed。
+
+完成 TestRecord.StepNo 去除，生产库已自动删列并保留数据，全量测试 140 passed。
+
+完成 TestReport.db 两表收敛：生产库表仅 TestRecord/TestRecordDetail，全量测试 140 passed，8000/8501 已重启。旧表备份在 data/backup_before_two_tables_20261201/。

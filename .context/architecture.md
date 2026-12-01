@@ -793,3 +793,9 @@
 2026-11-30 移除 F_* 兼容：ProductFlow.db 已删除所有 F_ 物理表和 product_audit_meta；product_route_log/product_lock_log 的 flow_table 字段也已移除，统一按 barcode 关联和查询。UI/API 的流转明细接口由 flow_table 参数改为 barcode 参数；启动 init_schema 会自动重建旧日志表结构并保留数据。迁移前备份在 data/backup_pre_remove_f_tables_20261130/。全量测试 139 passed，8000/8501 已重启。
 
 2026-11-30 载具多载荷终态释放：测试终态不再调用整盘 unbind_tray，改为 station_workbench.release_workpiece 只释放上报条码所在工件；同一载具其他工件继续在制并保持绑定。product_overview 的终态清载具逻辑也改为只按 barcode 更新当前工件，不再按 traycode 清整盘。流转事件新增“工件释放/测试终态自动释放”，并归类为 OFFLINE。术语表新增“工件释放”，与整盘“载具解绑”区分。回归测试覆盖一块失败不影响另一块。全量测试 140 passed。
+
+2026-12-01 测试报告存储切换为 TestReport.db 中两张统一表：TestRecord（Id/TestNo/Barcode/ComponentCode/Station/FixtureCode/TrayCode/ProgramName/ProgramVersion/TestExecuteTime/TestLongTime/Result/IsFinalReport/FailCount/FailTestSteps/CreateTime，另保留 StepNo 兼容现有工序筛选）与 TestRecordDetail（Id/RecordId/TestItem/...），RecordId 外键关联 TestRecord.Id。旧 test_reports/report_index_*/SN_* 表数据不迁移并在 init_schema 启动时删除。V1.3 上传写入新主子表，FailCount 自动统计 TestResult=false 的明细，FailTestSteps 存 JSON 数组。新增测试记录/测试记录明细术语和 ADR 0002。全量测试 140 passed，8000/8501 已重启。
+
+2026-12-01 TestRecord.StepNo 已去除：代码表定义、写入参数、查询过滤、ADR 均不再使用 StepNo。已有生产库通过 init_schema 自动执行 ALTER TABLE DROP COLUMN，现有数据保留；当前 TestRecord 列为 Id/TestNo/Barcode/ComponentCode/Station/FixtureCode/TrayCode/ProgramName/ProgramVersion/TestExecuteTime/TestLongTime/Result/IsFinalReport/FailCount/FailTestSteps/CreateTime。测试工序筛选如需使用，由查询层从 TestRecordDetail.TestStep 推导。全量测试 140 passed，8000/8501 重启正常。
+
+2026-12-01 TestReport.db 最终收敛为两张表：TestRecord 与 TestRecordDetail。旧 test_results、station_summary、station_fail_detail 已从表定义、启动迁移和写入链路移除，并在 init_schema 中删除。看板统计改为实时从 TestRecord/TestRecordDetail 聚合；设备卡片由最新 TestRecord 推导；前道可信 PASS 改为按测试记录查询；测试开始状态用进程内 runtime_state 承载，不落测试库。全量测试 140 passed，生产库当前表仅 TestRecord/TestRecordDetail。
