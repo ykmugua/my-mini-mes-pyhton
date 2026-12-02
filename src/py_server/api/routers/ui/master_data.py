@@ -25,18 +25,18 @@ def get_program_history(name: str) -> list[dict]:
     return master_data_repo.list_program_history(name)
 
 
-@router.delete("/api/ui/program-version/{program_id}")
-def delete_program_version(program_id: int) -> dict:
-    """删除program_version。"""
+@router.delete("/api/ui/program-version/{version_id}")
+def delete_program_version(version_id: int) -> dict:
+    """停用或删除程序版本。"""
     from ....repositories.base import with_conn
 
     with with_conn() as conn:
-        deleted = master_data_repo.delete_program_version(conn, program_id)
-    if deleted is None:
+        result = master_data_repo.delete_program_version_by_version_id(conn, version_id)
+    if result is None:
         from ....services import NotFoundError
 
-        raise NotFoundError(f"程序版本 {program_id} 不存在")
-    return {"deleted": deleted}
+        raise NotFoundError(f"程序版本 {version_id} 不存在")
+    return result
 
 
 @router.get("/api/ui/master/{key}")

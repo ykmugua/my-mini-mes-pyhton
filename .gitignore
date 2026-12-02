@@ -18,6 +18,8 @@ data/
 .pytest_cache/
 .pytest_tmp/
 .pytest_tmp*/
+progdebug_*/
+mesdebug_*/
 .streamlit/
 tools/
 tools_*.py

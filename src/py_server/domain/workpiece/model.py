@@ -49,7 +49,15 @@ class Workpiece:
     @classmethod
     def from_row(cls, row) -> "Workpiece":
         """执行 from_row。"""
-        data = dict(row)
+        data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
+        if "workpiece" not in data and "barcode" in data:
+            data["workpiece"] = data.get("barcode")
+        if "product" not in data and "product_model" in data:
+            data["product"] = data.get("product_model")
+        if "lock_device" not in data and "lock_device_id" in data:
+            data["lock_device"] = data.get("lock_device_id")
+        if "status" not in data and "workpiece_status" in data:
+            data["status"] = data.get("workpiece_status")
         status = data.get("status")
         return cls(
             workpiece=data["workpiece"],
@@ -85,6 +93,7 @@ class Workpiece:
         self.lock_reason = reason
         self.locked_at = now
         self.lock_device = device_id
+        self.manual_release_at = None
 
     def lock(self, *, device_id: str | None, reason: str, now: str) -> None:
         """不可信结果只上锁，不改变 status。"""

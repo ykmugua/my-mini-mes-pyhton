@@ -117,7 +117,7 @@ def test_final_report_advances_to_next_step_and_refreshes_next_step(client, work
     assert active[0]["next_step"] == "3"
 
 
-def test_unlock_does_not_recreate_finished_active_product(client, workbench_seeded):
+def test_unlock_keeps_finished_active_product(client, workbench_seeded):
     barcode = "UNLOCK-NOT-ACTIVE-001"
     inbound = client.post(
         "/api/ui/workbench/inbound",
@@ -139,7 +139,8 @@ def test_unlock_does_not_recreate_finished_active_product(client, workbench_seed
         station="TEST-03",
         step_no="3",
     )
-    assert active_product_repo.get_active(barcode) is None
+    # 新版设计：FAIL 只锁定质量状态，不自动删除在制位置。
+    assert active_product_repo.get_active(barcode) is not None
 
     services.unlock_workpiece(
         barcode,
@@ -149,7 +150,7 @@ def test_unlock_does_not_recreate_finished_active_product(client, workbench_seed
         target_step="3",
         note="返修确认",
     )
-    assert active_product_repo.get_active(barcode) is None
+    assert active_product_repo.get_active(barcode) is not None
 
     reinbound = client.post(
         "/api/ui/workbench/inbound",
@@ -161,9 +162,8 @@ def test_unlock_does_not_recreate_finished_active_product(client, workbench_seed
             "operator": "解锁测试员",
         },
     )
-    assert reinbound.status_code == 200, reinbound.text
-    active = active_product_repo.get_active(barcode)
-    assert active and active["current_step"] == "3"
+    assert reinbound.status_code == 409
+    assert active_product_repo.get_active(barcode)["current_step"] == "3"
 
 
 def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
@@ -265,7 +265,7 @@ def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
     from py_server.repositories import product_flow_store
 
     history = product_flow_store.list_flow(barcodes[0])
-    assert any(row["device"] == "托盘解绑" for row in history)
+    assert any(row["device_id"] == "托盘解绑" for row in history)
 
     reused = client.post(
         "/api/ui/workbench/inbound",
@@ -288,7 +288,7 @@ def test_delete_inbound_releases_barcode_but_keeps_test_data(client, seeded):
     assert client.delete("/api/ui/product/flow", params={"barcode": barcode}).status_code == 200
     retained = client.get("/api/ui/product/flow-overview", params={"barcode": barcode}).json()
     assert retained and retained[0]["traycode"] == ""
-    assert product_flow_store.list_flow(barcode)
+    assert product_flow_store.list_overview(barcode=barcode)
 
     after = client.get("/api/ui/product/report-query", params={"barcode": barcode}).json()
     assert len(after) == len(before)
@@ -720,7 +720,7 @@ def test_active_products_ignores_stale_selection_after_filter(client, workbench_
         ("FAIL", True, "lock"),
     ],
 )
-def test_terminal_result_releases_only_reported_workpiece(
+def test_terminal_result_keeps_only_reported_workpiece_status(
     client,
     workbench_seeded,
     result,
@@ -765,10 +765,10 @@ def test_terminal_result_releases_only_reported_workpiece(
         row for row in affected if row["barcode"] == barcodes[1]
     )
     assert released["board_status"] == expected_status
-    assert released["traycode"] == ""
+    assert released["traycode"] == "T02003"
     assert retained["traycode"] == "T02003"
     active_barcodes = {row["barcode"] for row in client.get("/api/ui/product/active-products").json()}
-    assert barcodes[0] not in active_barcodes
+    assert barcodes[0] in active_barcodes
     assert barcodes[1] in active_barcodes
 
     flow = client.get(
@@ -781,12 +781,12 @@ def test_terminal_result_releases_only_reported_workpiece(
         params={"barcode": trigger["barcode"]},
     ).json()
     assert any(
-        row["device"] == "TEST-03" and row["note"] in {"test pass", "test fail"}
+        row["device_id"] == "TEST-03" and row["note"] in {"test pass", "test fail"}
         for row in trigger_flow
     )
-    assert any(row["device"] == "工件释放" for row in trigger_flow)
-    assert all(row["device"] != "托盘解绑" for row in trigger_flow)
-    assert all(row["device"] != "托盘解绑" for row in flow)
+    assert all(row["device_id"] != "工件释放" for row in trigger_flow)
+    assert all(row["device_id"] != "托盘解绑" for row in trigger_flow)
+    assert all(row["device_id"] != "托盘解绑" for row in flow)
 
 
 def test_tag_page_shows_only_flowing_trays(
@@ -830,44 +830,9 @@ def test_tag_page_shows_only_flowing_trays(
     assert not at.exception, [str(item.value) for item in at.exception]
     rows = at.dataframe[0].value
     ending_rows = rows[rows["traycode"] == "T02003"]
-    assert len(ending_rows) == 0
+    assert len(ending_rows) == 1
     bound_rows = rows[rows["traycode"] == "T02001"]
     assert len(bound_rows) == 1
     assert bound_rows.iloc[0]["barcode"] == bound
 
 
-def test_auto_unbind_terminal_trays_cleans_existing_bindings(
-    client,
-    workbench_seeded,
-):
-    barcodes = ["AUTO-MIGRATE-0001", "AUTO-MIGRATE-0002"]
-    response = client.post(
-        "/api/ui/workbench/inbound",
-        json={
-            "product": "P-1001",
-            "step_no": "1",
-            "traycode": "T02001",
-            "barcodes": barcodes,
-            "operator": "自动解绑迁移测试员",
-        },
-    )
-    assert response.status_code == 200, response.text
-    with product_flow_store._eng().begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE product_overview SET board_status = 'lock' "
-                "WHERE barcode = :barcode"
-            ),
-            {"barcode": barcodes[0]},
-        )
-
-    assert product_flow_store.auto_unbind_terminal_trays(
-        changed_at="2026/11/21 16:30:00.000"
-    ) == ["T02001"]
-    rows = product_flow_store.list_overview(componentcode="P-1001")
-    affected = [row for row in rows if row["barcode"] in barcodes]
-    assert {row["traycode"] for row in affected} == {""}
-    assert {row["last_report_device"] for row in affected} == {"手动入站"}
-    assert all(
-        "托盘自动解绑" not in row["last_report_note"] for row in affected
-    )

@@ -25,6 +25,7 @@ from ..constants import (
 )
 from ..repositories import (
     active_product_repo,
+    flow_store,
     product_flow_store,
     report_repo,
     report_route,
@@ -32,10 +33,7 @@ from ..repositories import (
     workpiece_repo,
 )
 from ..repositories.base import (
-    with_product_flow_read_conn,
-    with_read_conn,
-    with_report_conn,
-    with_report_read_conn,
+    with_conn,
 )
 
 
@@ -103,7 +101,7 @@ def execute(
             raise UploadValidationError(f"明细 TestResult 不合法：{d['TestResult']}")
 
     # 幂等：主表按 request_id 查
-    with with_report_conn() as conn:
+    with with_conn() as conn:
         existing = report_repo.get_by_request_id(conn, request_id)
     if existing is not None:
         return {
@@ -123,13 +121,16 @@ def execute(
     active = None
     from ..repositories import workpiece_checkin_repo
 
-    with with_product_flow_read_conn() as flow_conn:
+    with with_conn() as flow_conn:
         active = workpiece_checkin_repo.find_active_product(flow_conn, barcode)
         process_code = str((active or {}).get("process_code") or "")
         current_step = str((active or {}).get("current_step") or "")
+        if not current_step:
+            overview = flow_store.get_overview_by_barcode(barcode, conn=flow_conn) or {}
+            process_code = process_code or str(overview.get("process_code") or "")
+            current_step = str(overview.get("current_step") or "")
         if process_code and current_step:
-            with with_read_conn() as conn:
-                route = workpiece_checkin_repo.find_process_route(conn, process_code, current_step)
+            route = workpiece_checkin_repo.find_process_route(flow_conn, process_code, current_step)
             if route is not None:
                 step_info = {
                     "step_no": current_step,
@@ -137,10 +138,19 @@ def execute(
                     "success_next_step": str(route.get("success_next_step") or ""),
                     "fail_next_step": str(route.get("fail_next_step") or NEXT_LOCK),
                 }
+        if not process_code:
+            process = workpiece_checkin_repo.find_process_for_product(
+                flow_conn, payload["componentcode"]
+            )
+            process_code = str((process or {}).get("process_code") or "")
+        if not current_step and process_code:
+            current_step = workpiece_checkin_repo.find_first_step(flow_conn, process_code)
     step_no = str(step_info["step_no"]) if step_info else ""
+    if not step_no:
+        step_no = current_step
     # 复测判定：同一条码已有测试记录即为复测
     # 注意：内部单条上报只维护工件可信/联锁状态，不写 TestRecord。
-    with with_report_conn() as conn:
+    with with_conn() as conn:
         is_retest = report_repo.has_barcode(conn, barcode)
 
     # 每条明细作为一条内部结果上报（保留原有可信性/联锁链路）
@@ -172,6 +182,8 @@ def execute(
         "testlongtime": payload["testlongtime"],
         "result": result,
         "isfinalreport": is_final_report,
+        "step_no": step_no,
+        "process_code": process_code,
         "traycode": str(payload.get("traycode") or "/"),
         "created_at": db.utc_now_iso(),
     }
@@ -189,49 +201,76 @@ def execute(
         }
         for d in details
     ]
-    with with_report_conn() as conn:
+    flow_status_now = db.utc_now_iso()
+    with with_conn() as conn:
         report_repo.insert_report(
             conn, report=report, details=detail_rows
         )
-
-    # 写产品流转库（当前状态 + 流转记录）
-    if step_info and is_final_report == FINAL_REPORT_TRUE:
-        current_step = str(step_info["step_no"])
-        next_step = (
-            str(step_info.get("fail_next_step") or NEXT_LOCK)
-            if result == RESULT_FAIL
-            else str(step_info.get("success_next_step") or "")
-        )
-        board_status = (
-            BOARD_LOCK
-            if result == RESULT_FAIL
-            else BOARD_FINAL
-            if next_step == "END"
-            else BOARD_NORMAL
-        )
-        effective_current_step = next_step if board_status == BOARD_NORMAL and next_step else current_step
-        active_next_step = next_step
-        if board_status == BOARD_NORMAL and effective_current_step:
-            with with_read_conn() as conn:
+        flow_store.refresh_overview_snapshot(conn, barcode=barcode)
+        if step_info and is_final_report == FINAL_REPORT_TRUE:
+            current_step = str(step_info["step_no"])
+            next_step = (
+                str(step_info.get("fail_next_step") or NEXT_LOCK)
+                if result == RESULT_FAIL
+                else str(step_info.get("success_next_step") or "")
+            )
+            board_status = (
+                BOARD_LOCK
+                if result == RESULT_FAIL
+                else BOARD_FINAL
+                if next_step == "END"
+                else BOARD_NORMAL
+            )
+            effective_current_step = (
+                next_step if board_status == BOARD_NORMAL and next_step else current_step
+            )
+            active_next_step = next_step
+            if board_status == BOARD_NORMAL and effective_current_step:
                 next_route = workpiece_checkin_repo.find_process_route(
-                    conn,
-                    process_code,
-                    effective_current_step,
+                    conn, process_code, effective_current_step
                 )
                 if next_route is not None:
                     active_next_step = str(next_route.get("success_next_step") or "")
-        product_flow_store.upsert_flow(
-            barcode=barcode,
-            componentcode=payload["componentcode"],
-            traycode=str(payload.get("traycode") or ""),
-            board_status=board_status,
-            step_no=current_step,
-            next_step=next_step,
-            overview_step_no=effective_current_step,
-            device=station,
-            note="test pass" if result == RESULT_PASS else "test fail",
-            changed_at=db.utc_now_iso(),
-        )
+            flow_store.set_workpiece_status(
+                conn,
+                barcode,
+                status=result,
+                locked=(result == RESULT_FAIL),
+                lock_reason=("测试失败" if result == RESULT_FAIL else None),
+                lock_device_id=station if result == RESULT_FAIL else None,
+                now=flow_status_now,
+            )
+            flow_store.get_or_create_overview(
+                conn,
+                barcode=barcode,
+                process_code=process_code,
+                flow_status=(
+                    "COMPLETED" if board_status == BOARD_FINAL
+                    else "IN_PROCESS" if board_status == BOARD_NORMAL
+                    else "OFFLINE" if board_status == BOARD_LOCK else "IN_PROCESS"
+                ),
+                current_step=effective_current_step,
+                next_step=active_next_step,
+                now=flow_status_now,
+            )
+            flow_store.append_route_log(
+                conn,
+                barcode=barcode,
+                event_type="TEST_PASS" if result == RESULT_PASS else "TEST_FAIL",
+                from_step=current_step,
+                to_step=active_next_step or None,
+                flow_status_after=(
+                    "COMPLETED" if board_status == BOARD_FINAL
+                    else "IN_PROCESS" if board_status == BOARD_NORMAL
+                    else "OFFLINE"
+                ),
+                device_id=station,
+                note="test pass" if result == RESULT_PASS else "test fail",
+                occurred_at=flow_status_now,
+            )
+
+    # 写产品流转库（当前状态 + 流转记录）
+    if step_info and is_final_report == FINAL_REPORT_TRUE:
         active_product_repo.upsert({
             "barcode": barcode,
             "componentcode": payload["componentcode"],
@@ -245,14 +284,7 @@ def execute(
             "last_report_note": "test pass" if result == RESULT_PASS else "test fail",
             "updated_at": db.utc_now_iso(),
         })
-        if board_status in (BOARD_LOCK, BOARD_FINAL):
-            from . import station_workbench as _station_workbench_uc
-
-            _station_workbench_uc.release_workpiece(
-                barcode=barcode,
-                operator="测试终态自动释放",
-                now=db.utc_now_iso(),
-            )
+        # 新版规则：工艺完成只更新流转状态，不等同物理下线；FAIL 也保留工序位置。
 
     return {
         "success": True,

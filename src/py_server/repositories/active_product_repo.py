@@ -1,7 +1,4 @@
-"""当前在制产品表（ProductFlow.db）的读写。
-
-该表只维护当前产线上的在制产品；产品流转历史仍由 ProductFlow.db 保存。
-"""
+"""当前在制工件仓储：新版 flow_active_products。"""
 
 from __future__ import annotations
 
@@ -9,109 +6,123 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
-from .. import db, engine as eg
-from ..constants import is_missing_traycode
-from .base import (
-    Conn,
-    rows_to_dicts,
-    with_product_flow_conn,
-    with_product_flow_read_conn,
-)
+from .. import engine as eg
+from .base import Conn, rows_to_dicts, with_conn, with_read_conn
 
 
-def _active():
-    """返回当前在制产品表。"""
-    return eg.active_products
+def _wp_id(conn: Conn, barcode: str) -> int | None:
+    row = conn.execute(select(eg.flow_workpieces.c.id).where(eg.flow_workpieces.c.barcode == barcode)).fetchone()
+    return int(row[0]) if row is not None else None
 
 
 def upsert(row: dict[str, Any], *, conn: Conn | None = None) -> None:
-    """新增或更新一条当前在制产品记录。"""
-    table = _active()
-    traycode = str(row.get("traycode") or "/")
-    values = {
-        "barcode": str(row.get("barcode") or ""),
-        "componentcode": str(row.get("componentcode") or ""),
-        "traycode": "/" if is_missing_traycode(traycode) else traycode,
-        "board_status": str(row.get("board_status") or "normal"),
-        "tray_slot": str(row.get("tray_slot") or "/"),
-        "process_code": str(row.get("process_code") or ""),
-        "current_step": str(row.get("current_step") or ""),
-        "next_step": str(row.get("next_step") or ""),
-        "last_report_device": str(row.get("last_report_device") or ""),
-        "last_report_note": str(row.get("last_report_note") or ""),
-        "updated_at": str(row.get("updated_at") or db.utc_now_iso()),
-    }
-    if not values["barcode"]:
-        return
-    if conn is not None:
-        existing = conn.execute(
-            select(table.c.barcode).where(table.c.barcode == values["barcode"])
+    def _upsert(active: Conn) -> None:
+        barcode = str(row.get("barcode") or "")
+        if not barcode:
+            return
+        workpiece_id = _wp_id(active, barcode)
+        if workpiece_id is None:
+            return
+        existing = active.execute(
+            select(eg.flow_active_products).where(eg.flow_active_products.c.workpiece_id == workpiece_id)
         ).fetchone()
+        raw_tray = str(row.get("traycode") or "").strip().casefold()
+        tray_code = None if raw_tray in {"", "/", "no traycode"} else str(row.get("traycode")).strip()
+        slot_raw = str(row.get("tray_slot") or "").strip()
+        slot = int(slot_raw) if slot_raw.isdigit() and int(slot_raw) > 0 else None
+        if tray_code is None:
+            slot = None
+        current_device_id = str(row.get("last_report_device") or "").strip() or None
+        if current_device_id and active.execute(
+            select(eg.devices.c.id).where(eg.devices.c.device_id == current_device_id)
+        ).fetchone() is None:
+            active.execute(eg.devices.insert().values(
+                device_id=current_device_id, device_name=current_device_id,
+                device_model="", station_id=None, enabled=1, remark="",
+            ))
+        values = {
+            "workpiece_id": workpiece_id,
+            "current_device_id": current_device_id,
+            "tray_code": tray_code,
+            "tray_slot": slot,
+            "updated_at": row.get("updated_at") or "",
+        }
         if existing is None:
             values["created_at"] = values["updated_at"]
-            conn.execute(table.insert().values(**values))
+            active.execute(eg.flow_active_products.insert().values(**values))
         else:
-            conn.execute(
-                table.update()
-                .where(table.c.barcode == values["barcode"])
-                .values(**{k: v for k, v in values.items() if k != "barcode"})
-            )
-        return
-    with with_product_flow_conn() as own_conn:
-        upsert(row, conn=own_conn)
-
-
-def list_active(
-    *,
-    barcode: str | None = None,
-    traycode: str | None = None,
-    conn: Conn | None = None,
-) -> list[dict]:
-    """列出当前在制产品。"""
-    table = _active()
-    stmt = select(table)
-    if barcode:
-        stmt = stmt.where(table.c.barcode.contains(barcode))
-    if traycode:
-        stmt = stmt.where(table.c.traycode == traycode)
-    stmt = stmt.order_by(table.c.updated_at.desc())
+            active.execute(eg.flow_active_products.update()
+                           .where(eg.flow_active_products.c.workpiece_id == workpiece_id)
+                           .values(**{k: v for k, v in values.items() if k != "workpiece_id"}))
     if conn is not None:
-        return rows_to_dicts(conn.execute(stmt).fetchall())
-    with with_product_flow_read_conn() as own_conn:
-        return list_active(barcode=barcode, traycode=traycode, conn=own_conn)
+        _upsert(conn)
+        return
+    with with_conn() as own:
+        _upsert(own)
+
+
+def list_active(*, barcode: str | None = None, traycode: str | None = None,
+                conn: Conn | None = None) -> list[dict]:
+    def _query(active: Conn) -> list[dict]:
+        wp_ids = {row["id"]: row for row in rows_to_dicts(active.execute(select(eg.flow_workpieces)).fetchall())}
+        overviews = {
+            row["workpiece_id"]: row
+            for row in rows_to_dicts(active.execute(select(eg.flow_product_overview)).fetchall())
+        }
+        stmt = select(eg.flow_active_products)
+        rows = rows_to_dicts(active.execute(stmt).fetchall())
+        result = []
+        for row in rows:
+            wp = wp_ids.get(row.get("workpiece_id"), {})
+            overview = overviews.get(row.get("workpiece_id"), {})
+            item = {
+                "barcode": wp.get("barcode") or "",
+                "componentcode": wp.get("product_model") or "",
+                "process_code": overview.get("process_code") or "",
+                "traycode": row.get("tray_code") or "/",
+                "tray_slot": str(row.get("tray_slot") or ""),
+                "board_status": "lock" if wp.get("is_locked") else "normal",
+                "current_step": overview.get("current_step") or "",
+                "next_step": overview.get("next_step") or "",
+                "last_report_device": row.get("current_device_id") or "",
+                "last_report_note": overview.get("last_event_note") or "",
+                "created_at": row.get("created_at") or "",
+                "updated_at": row.get("updated_at") or "",
+            }
+            if barcode and barcode not in item["barcode"]:
+                continue
+            if traycode and item["traycode"] != traycode:
+                continue
+            result.append(item)
+        return result
+    if conn is not None:
+        return _query(conn)
+    with with_read_conn() as own:
+        return _query(own)
 
 
 def get_active(barcode: str, *, conn: Conn | None = None) -> dict | None:
-    """按条码精确查询当前在制产品。"""
-    table = _active()
-    stmt = select(table).where(table.c.barcode == barcode).limit(1)
-    if conn is not None:
-        row = conn.execute(stmt).fetchone()
-        return dict(row) if row is not None else None
-    with with_product_flow_read_conn() as own_conn:
-        return get_active(barcode, conn=own_conn)
+    rows = list_active(barcode=barcode, conn=conn)
+    return rows[0] if rows else None
 
 
 def delete_barcodes(barcodes: list[str], *, conn: Conn | None = None) -> int:
-    """删除指定条码的当前在制记录。"""
-    if not barcodes:
-        return 0
-    table = _active()
-    stmt = delete(table).where(table.c.barcode.in_([str(code) for code in barcodes]))
+    def _delete(active: Conn) -> int:
+        count = 0
+        for barcode in barcodes:
+            workpiece_id = _wp_id(active, barcode)
+            if workpiece_id is None:
+                continue
+            result = active.execute(eg.flow_active_products.delete().where(eg.flow_active_products.c.workpiece_id == workpiece_id))
+            count += int(result.rowcount or 0)
+        return count
     if conn is not None:
-        return int(getattr(conn.execute(stmt), "rowcount", 0) or 0)
-    with with_product_flow_conn() as own_conn:
-        return delete_barcodes(barcodes, conn=own_conn)
+        return _delete(conn)
+    with with_conn() as own:
+        return _delete(own)
 
 
 def delete_tray(traycode: str, *, conn: Conn | None = None) -> list[dict]:
-    """删除托盘下所有当前在制产品，并返回被删除的记录。"""
-    table = _active()
-    if conn is not None:
-        rows = rows_to_dicts(conn.execute(
-            select(table).where(table.c.traycode == traycode)
-        ).fetchall())
-        conn.execute(delete(table).where(table.c.traycode == traycode))
-        return rows
-    with with_product_flow_conn() as own_conn:
-        return delete_tray(traycode, conn=own_conn)
+    rows = [row for row in list_active(conn=conn) if row["traycode"] == traycode]
+    delete_barcodes([row["barcode"] for row in rows], conn=conn)
+    return rows

@@ -24,8 +24,6 @@ def isolated(tmp_path, monkeypatch):
     data_dir = tmp_path / "data"
     monkeypatch.setenv("MES_DATA_DIR", str(data_dir))
     monkeypatch.setenv("MES_DB_PATH", str(data_dir / "mes.db"))
-    monkeypatch.setenv("MES_DETAILS_DB_PATH", str(data_dir / "TestReport.db"))
-    monkeypatch.setenv("MES_PRODUCT_FLOW_DB_PATH", str(data_dir / "ProductFlow.db"))
     monkeypatch.setenv("MES_PROGRAM_DIR", str(data_dir / "programs"))
     monkeypatch.setenv("MES_API_PUBLIC_BASE", "http://testserver")
     monkeypatch.setenv("MES_TZ", "Asia/Shanghai")
@@ -57,6 +55,8 @@ def bench(isolated):
     bindings = [
         {
             "device_id": device,
+            "product_model": "P1",
+            "program_id": "P1",
             "product": "P1",
             "program_version": "v1",
             "download_url": f"http://testserver/programs/{device}.bin",

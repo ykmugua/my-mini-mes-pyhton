@@ -10,7 +10,7 @@
 | --- | --- |
 | 测试数据看板 | 按设备/工序查看今日或指定时间区间的测试数据、一次通过率、复测、失败明细；1 秒局部刷新 |
 | 工位操作台 | 手动入站、当前已绑定托盘列表、托盘扫码解绑、产品解锁；按产品型号 + 工序校验载具型号 |
-| 产品查询 | 产品流转查询与测试报告查询；报告库统一为 `TestReport.db`，按 `step_no` 保留工序来源 |
+| 产品查询 | 产品流转查询与测试报告查询；统一库内按 `step_no` 保留工序来源 |
 | 程序注册 | 程序新增、当前运行程序、历史版本、程序状态与漂移 |
 | 注册配置 | 一个页面内用标签页维护程序、工序、设备、载具、组件；工序/设备/载具/组件的新增表单支持从模板新建 |
 | 工艺配置 | 独立页面维护工艺号、工艺路线和工序资源；新增工艺支持从原有模板新建 |
@@ -72,8 +72,8 @@ my-mini-mes-pyhton/
 │  ├─ ui/                   # Streamlit 页面、HTTP client、公共组件
 │  ├─ config.py             # 配置与路径
 │  ├─ engine.py             # SQLAlchemy Engine 与表定义
-│  ├─ db.py                 # 时间工具与初始化兼容层
-│  ├─ services.py           # 兼容业务入口与输入校验
+│  ├─ db.py                 # 时间工具与初始化入口
+│  ├─ services.py           # 业务入口与输入校验
 │  ├─ seed.py               # 演示数据初始化
 │  └─ streamlit_app.py      # Streamlit 页面入口
 ├─ data/                    # 运行期数据，已 gitignore
@@ -105,7 +105,7 @@ my-mini-mes-pyhton/
 - `domain/` 不依赖 FastAPI、Streamlit、SQLAlchemy 或 sqlite3，只保留程序可信、联锁放行、工件状态机三块纯规则；新增流程卡控默认放 services/application。
 - `repositories/` 是唯一允许写 SQL 的目录。
 - `ui/` 只通过 `client.py` 访问接口，不直接连接数据库。
-- `mes.db` 只维护 MES 配置与主数据；`ProductFlow.db` 维护当前在制、流转历史和锁定历史；`TestReport.db` 是唯一测试报告库。
+- 所有业务数据统一存储在 `data/mes.db` 一个 SQLite 数据库中，按 MES 主数据、Flow 流转、Test 测试三个逻辑模块划分 25 张表。
 
 ---
 
@@ -116,11 +116,11 @@ my-mini-mes-pyhton/
 | 文件 | 用途 |
 | --- | --- |
 | `mes.db` | 配置库：主数据、程序绑定、变量与设备状态 |
-| `ProductFlow.db` | 产品流转库：`active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log` |
-| `TestReport.db` | **唯一测试报告库**：按工序分表 `report_index_<step_no>` 与每工序明细表 `SN_<step>_<条码>_<hash>` |
+| `flow_workpieces` / `flow_active_products` / `flow_product_overview` / `flow_product_route_logs` / `flow_product_lock_logs` | Flow 流转模块：工件档案、当前在制、流转快照、流转事件与锁定审计 |
+| `test_records` / `test_record_details` | Test 测试模块：测试报告主表与测试步骤明细 |
 | `programs/` | 程序文件静态目录 |
 
-测试报告统一写入 `TestReport.db`，库内按工序分表；不再使用旧的 `db_1.db`、`db_2.db` 等按工序分库。SQLite 使用 WAL；清理或迁移数据时需先停止 8000/8501 服务。
+新版设计不再使用按工序分库或按工序分表；所有报告写入 `test_records`，明细写入 `test_record_details`。SQLite 使用 WAL；清理或迁移数据时需先停止 8000/8501 服务。
 
 重建演示数据：
 
@@ -128,7 +128,7 @@ my-mini-mes-pyhton/
 .\.venv\Scripts\python.exe -m py_server.seed --reset --demo
 ```
 
-该命令会清空并重建主库、产品流转库和测试报告库，生成一批规则一致的演示数据：主数据、程序绑定/状态、前道规则、变量、测试报告、测试明细、工件状态和产品流转记录。
+该命令会清空并重建统一库，生成一批规则一致的演示数据：主数据、程序绑定/状态、前道规则、变量、测试报告、测试明细、工件状态和产品流转记录。
 
 ---
 
@@ -158,7 +158,7 @@ Swagger 文档见 `/docs`。常用接口：
 
 V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testexecutetime + station + testlongtime`，重试时保持这几个字段不变。
 
-上报成功后系统会：写入 `test_reports` 与 SN 明细表、维护 `report_index.step_no`、更新工件与 ProductFlow 状态、刷新看板汇总。
+上报成功后系统会：写入 `test_records` 与 `test_record_details`、更新工件与流转快照、刷新看板汇总。只有最终报告（`isfinalreport=true`）才推进工序。
 
 ---
 
@@ -166,12 +166,12 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 
 - 设备可信：有绑定、上报版本一致、SHA256 一致、自检未失败。
 - 不可信测试结果会写入，但不计入可信合格率，并锁定工件。
-- FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `unlock_logs`。
+- FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `flow_product_lock_logs`。
 - 放行顺序：设备程序可信 → 工件未锁定 → 非 FAIL → 人工放行 → 前道设备均有可信 PASS。
 - 产品托盘码：产品查询显示最后一次测试上报托盘码；当前绑定托盘在工位操作台“当前已绑定托盘”和托盘扫码解绑页展示。
-- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `ProductFlow.db.active_products` 当前在制记录；`product_overview`、`product_route_log` 和测试报告均保留，运行期禁止物理删除。
+- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `flow_active_products` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
 - 工位入站按产品型号 + 工序校验允许载具型号。
-- 当前产线占用以 `ProductFlow.db.active_products` 为准，历史流转以 `product_route_log` 为准，测试报告始终在 `TestReport.db`。
+- 当前产线占用以 `flow_active_products` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
 
 ---
 
@@ -181,8 +181,6 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 | --- | --- | --- |
 | `MES_DATA_DIR` | `<项目>/data` | 数据目录 |
 | `MES_DB_PATH` | `<data>/mes.db` | 主库 |
-| `MES_DETAILS_DB_PATH` | `<data>/TestReport.db` | 测试报告库 |
-| `MES_PRODUCT_FLOW_DB_PATH` | `<data>/ProductFlow.db` | 产品流转库 |
 | `MES_PROGRAM_DIR` | `<data>/programs` | 程序目录 |
 | `MES_API_PORT` | `8000` | 接口端口 |
 | `MES_API_PUBLIC_BASE` | `http://<本机内网IP>:8000` | 设备可访问地址，用于程序下载 URL |
@@ -197,7 +195,7 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-当前测试覆盖：接口边界、V1.3 上报、可信性/联锁/解锁、产品查询、工位操作台、架构约束与 Streamlit AppTest 冒烟。最近一次全量结果：`109 passed`。
+当前测试覆盖：接口边界、V1.3 上报、可信性/联锁/解锁、产品查询、工位操作台、架构约束与 Streamlit AppTest 冒烟。最近一次全量结果：`139 passed`。
 
 ---
 
@@ -205,7 +203,7 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 
 **页面提示接口超时或显示旧数据？** 检查 `MES_UI_API_BASE` 是否为 `http://127.0.0.1:8000`，并确认 8000 服务正常。默认配置已使用回环地址。
 
-**测试报告查询不到工序数据？** 单库后工序来源由 `report_index_<step_no>` 分表保存，确认对应工序表存在。
+**测试报告查询不到工序数据？** 统一库后工序来源保存在 `test_records.step_no`，确认报告主表存在对应数据。
 
 **数据库清理后页面为空？** 运行 `python -m py_server.seed --reset --demo` 重建演示数据，并重启 8000/8501。
 

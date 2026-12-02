@@ -245,12 +245,12 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
             {"process_code": "PROC-002", "process_name": "控制板工艺", "enabled": True, "remark": "从原有模板 PROC-001 新建", "component_no": "P-1002"},
         ],
         "process_routes": [
-            {"process_code": "PROC-001", "step_no": "1", "success_next_step": "2", "fail_next_step": "LOCK"},
-            {"process_code": "PROC-001", "step_no": "2", "success_next_step": "3", "fail_next_step": "LOCK"},
-            {"process_code": "PROC-001", "step_no": "3", "success_next_step": "END", "fail_next_step": "LOCK"},
-            {"process_code": "PROC-002", "step_no": "1", "success_next_step": "2", "fail_next_step": "LOCK"},
-            {"process_code": "PROC-002", "step_no": "2", "success_next_step": "3", "fail_next_step": "LOCK"},
-            {"process_code": "PROC-002", "step_no": "3", "success_next_step": "END", "fail_next_step": "LOCK"},
+            {"process_code": "PROC-001", "sequence_no": 1, "step_no": "1"},
+            {"process_code": "PROC-001", "sequence_no": 2, "step_no": "2"},
+            {"process_code": "PROC-001", "sequence_no": 3, "step_no": "3"},
+            {"process_code": "PROC-002", "sequence_no": 1, "step_no": "1"},
+            {"process_code": "PROC-002", "sequence_no": 2, "step_no": "2"},
+            {"process_code": "PROC-002", "sequence_no": 3, "step_no": "3"},
         ],
         "process_step_resources": [
             {"process_code": "PROC-001", "step_no": "1", "program_name": "TEST_MAIN", "device_models": "DM-T01,DM-01B", "tray_models": "TM-A"},

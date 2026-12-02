@@ -38,13 +38,14 @@ def test_result_table_ignores_stale_selection_index(client, seeded, monkeypatch)
     page_product_query._render_results([{"barcode": "SN202611180001"}])
     assert st_session.get("pq_current") is None
 
-def test_product_query_uses_product_overview_and_hides_id(client, seeded):
+def test_product_query_uses_flow_product_overview_new_fields(client, seeded):
     flow_row = next(
         row
         for row in client.get("/api/ui/product/flow-overview").json()
         if row["barcode"] == "SN202611180001"
     )
-    assert "tray_slot" in flow_row
+    assert "tray_code" in flow_row
+    assert "flow_status" in flow_row
 
     at = AppTest.from_file(
         str(UI_DIR / "product_query_app.py"),
@@ -53,16 +54,17 @@ def test_product_query_uses_product_overview_and_hides_id(client, seeded):
     assert not at.exception, [str(item.value) for item in at.exception]
     frame = at.dataframe[0].value
     row = frame[frame["barcode"] == "SN202611180001"].iloc[0]
-    assert row["traycode"] == flow_row["traycode"]
+    assert row["tray_code"] == flow_row["tray_code"]
     assert "id" not in frame.columns
-    assert list(frame.columns).index("tray_slot") == list(frame.columns).index("traycode") + 1
+    assert "workpiece_id" not in frame.columns
+    assert list(frame.columns).index("tray_slot") == list(frame.columns).index("tray_code") + 1
 
 
 def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
     options = client.get("/api/ui/product/report-filter-options").json()
     step_values = {row["step_no"]: row for row in options["steps"]}
-    assert step_values["1"]["db_name"] == "TestReport.db"
-    assert "L120201091" in options["products"]
+    assert step_values["1"]["source_table"] == "test_records"
+    assert "L120201091" in options["component_codes"]
 
     response = client.get(
         "/api/ui/product/report-query",
@@ -71,8 +73,8 @@ def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
     assert response.status_code == 200
     rows = response.json()
     assert rows
-    assert {row["source_db"] for row in rows} == {"TestReport.db"}
-    assert {row["componentcode"] for row in rows} == {"L120201091"}
+    assert {row["source_table"] for row in rows} == {"test_records"}
+    assert {row["component_code"] for row in rows} == {"L120201091"}
     assert len(rows) >= 0
 
     at = AppTest.from_file(
@@ -90,13 +92,13 @@ def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
     labels = [select.label for select in at.selectbox]
     for label in [
         "barcode",
-        "componentcode",
-        "station",
-        "fixturecode",
-        "traycode",
+        "component_code",
+        "station_code",
+        "fixture_code",
+        "tray_code",
         "step_no",
         "result",
-        "isfinalreport",
+        "is_final_report",
     ]:
         assert label in labels
     at.selectbox(key="pq_report_product").select("L120201091")
@@ -104,23 +106,31 @@ def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
     at.button(key="pq_report_query_btn").click().run()
     assert not at.exception, [str(item.value) for item in at.exception]
     report_table = at.dataframe(key="pq_report_result_table")
-    assert list(report_table.value.columns)[:3] == [
+    assert list(report_table.value.columns)[:4] == [
         "barcode",
-        "componentcode",
-        "station",
+        "product_model",
+        "component_code",
+        "process_code",
     ]
     assert list(report_table.value.columns) == [
         "barcode",
-        "componentcode",
-        "station",
-        "fixturecode",
-        "traycode",
-        "programname",
-        "programversion",
-        "testexecutetime",
-        "testlongtime",
+        "product_model",
+        "component_code",
+        "process_code",
+        "step_no",
+        "station_code",
+        "device_id",
+        "fixture_code",
+        "tray_code",
+        "program_name",
+        "program_version",
+        "test_execute_time",
+        "test_long_time",
         "result",
-        "isfinalreport",
+        "is_final_report",
+        "fail_count",
+        "fail_test_steps",
+        "create_time",
     ]
     # 查询按钮只在点击的 rerun 为 True；后续 rerun 保留结果表但不显示旧详情。
     at.run()

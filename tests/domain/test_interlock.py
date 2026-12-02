@@ -27,8 +27,8 @@ def test_locked_before_manual_release():
     assert decision.reason is InterlockReason.WORKPIECE_LOCKED
 
 
-def test_fail_before_manual_release():
-    wp = Workpiece(workpiece="W1", status=WorkpieceStatus.FAIL, manual_release_at="2026/11/16 00:00:00.000")
+def test_fail_without_manual_release_is_blocked():
+    wp = Workpiece(workpiece="W1", status=WorkpieceStatus.FAIL)
     decision = InterlockPolicy.evaluate(
         workpiece=wp, device_id="D1", product="P1", trust=TRUSTED,
         upstreams=(), trusted_pass_upstreams=(),

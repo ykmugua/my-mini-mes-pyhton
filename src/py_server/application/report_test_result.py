@@ -1,6 +1,6 @@
 """用例：单条测试结果的上报与工件联锁状态更新。
 
-可信性证据来自 TestRecord/TestRecordDetail；工件锁状态写在 ProductFlow.db，
+可信性证据来自 test_records/test_record_details；工件锁状态写在 flow_workpieces，
 本用例不再保存独立的单条测试结果表。
 """
 
@@ -14,7 +14,7 @@ from ..domain.trust.binding import Binding
 from ..domain.trust.policy import ProgramTrustPolicy
 from ..domain.workpiece.model import WorkpieceStatus
 from ..repositories import binding_repo, workpiece_repo
-from ..repositories.base import with_product_flow_conn, with_read_conn
+from ..repositories.base import with_conn, with_read_conn
 
 
 def evaluate_trust(
@@ -26,7 +26,12 @@ def evaluate_trust(
     reported_sha256: str | None,
 ) -> tuple[bool, str, Any | None]:
     """用纯领域策略计算可信性。"""
-    if not product and binding_repo.binding_count(conn, device_id) > 1:
+    if not product or product == "UNKNOWN":
+        single = binding_repo.try_binding(conn, device_id, None)
+        if single is None:
+            return False, f"设备 {device_id} 未配置程序绑定", None
+        product = str(dict(single).get("product_model") or dict(single).get("product") or "")
+    if binding_repo.binding_count(conn, device_id) > 1:
         return False, f"设备 {device_id} 绑定多个产品，无法确定程序版本，请指定 product", None
     binding_row = binding_repo.try_binding(conn, device_id, product)
     if binding_row is None:
@@ -73,27 +78,30 @@ def execute(
     ConflictError,
 ) -> dict:
     """按单条明细更新工件可信/联锁状态。"""
-    with with_product_flow_conn() as flow_conn, with_read_conn() as mes_conn:
+    with with_conn() as conn:
+        flow_conn = conn
+        mes_conn = conn
         existing_wp = workpiece_repo.get_workpiece(flow_conn, workpiece)
+        wp_data = dict(existing_wp) if isinstance(existing_wp, dict) else None
         requested_product = str(product).strip() if product else ""
         if (
             existing_wp
-            and existing_wp["product"]
+            and wp_data and wp_data.get("product")
             and requested_product
-            and requested_product != existing_wp["product"]
+            and requested_product != wp_data.get("product")
         ):
             raise ValidationError(
-                f"工件 {workpiece} 已属于产品 {existing_wp['product']}，"
+                f"工件 {workpiece} 已属于产品 {wp_data.get('product')}，"
                 f"不能以产品 {requested_product} 上报结果"
             )
         workpiece_repo.insert_workpiece_ignore(flow_conn, workpiece=workpiece, product=product or None, now=now)
         wp = workpiece_repo.get_workpiece(flow_conn, workpiece)
-        resolved_product = requested_product or (wp["product"] if wp else "")
+        resolved_product = requested_product or (wp.get("product") if isinstance(wp, dict) else "")
         if not resolved_product:
             products = binding_repo.binding_products(mes_conn, device_id)
             if len(products) == 1:
                 resolved_product = products[0]
-        if wp and not wp["product"] and resolved_product:
+        if isinstance(wp, dict) and not wp.get("product") and resolved_product:
             workpiece_repo.set_workpiece_product(flow_conn, workpiece, resolved_product, now)
 
         trusted, untrusted_reason, binding = evaluate_trust(

@@ -78,11 +78,11 @@ def ui_report_index(
 
 @router.get("/api/ui/product/report-details")
 def ui_report_details(
-    table: str = Query(min_length=3),
+    record_id: int = Query(..., ge=1),
     step_no: str | None = Query(default=None),
 ) -> list[dict]:
-    """按总览表给出的表名读取明细（表名格式在 repository 内校验）。"""
-    return report_query_store.list_details(table, step_no=step_no)
+    """按 test_records 主键读取 test_record_details。"""
+    return report_query_store.list_details(str(record_id), step_no=step_no)
 
 
 @router.get("/api/ui/product/report-traycodes")
@@ -128,18 +128,26 @@ def ui_report_query(
 @router.get("/api/ui/product/flow-overview")
 def ui_product_flow_overview(
     barcode: str | None = Query(default=None),
-    componentcode: str | None = Query(default=None),
-    traycode: str | None = Query(default=None),
+    product_model: str | None = Query(default=None),
+    tray_code: str | None = Query(default=None),
     tray_slot: str | None = Query(default=None),
-    device: str | None = Query(default=None),
-    board_status: str | None = Query(default=None),
+    last_test_device_id: str | None = Query(default=None),
+    flow_status: str | None = Query(default=None),
     current_step: str | None = Query(default=None),
     process_code: str | None = Query(default=None),
+    componentcode: str | None = Query(default=None),
+    traycode: str | None = Query(default=None),
+    device: str | None = Query(default=None),
+    board_status: str | None = Query(default=None),
 ) -> list[dict]:
     """执行 ui_product_flow_overview。"""
     return product_flow_store.list_overview(
-        barcode=barcode, componentcode=componentcode, traycode=traycode, device=device,
-        board_status=board_status, current_step=current_step,
+        barcode=barcode,
+        componentcode=product_model or componentcode,
+        traycode=tray_code or traycode,
+        device=last_test_device_id or device,
+        board_status=flow_status or board_status,
+        current_step=current_step,
         tray_slot=tray_slot, process_code=process_code,
     )
 
@@ -149,7 +157,7 @@ def ui_list_active_products(
     barcode: str | None = Query(default=None),
     traycode: str | None = Query(default=None),
 ) -> list[dict]:
-    """列出 ProductFlow.db 中维护的当前在制产品。"""
+    """列出 flow_active_products 中维护的当前在制产品。"""
     return active_product_repo.list_active(barcode=barcode, traycode=traycode)
 
 

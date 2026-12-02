@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from py_server import db, engine as eg, seed
 from py_server.repositories import active_product_repo, product_flow_store
-from py_server.repositories.base import with_conn, with_product_flow_conn
+from py_server.repositories.base import with_conn, with_conn
 
 
 def _seed_resources(client):
@@ -42,7 +42,7 @@ def _seed_resources(client):
         resources = master_data_repo.list_process_step_resources(conn)
         for row in resources:
             if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-                row["needle_bed_models"] = "NB-T01"
+                row["needle_bed_models_json"] = '["NB-T01"]'
                 row["tray_models"] = "TM-A"
         master_data_repo.replace_process_step_resources(conn, resources)
 
@@ -110,9 +110,9 @@ def test_check_in_rejects_missing_product(client, isolated):
 def test_check_in_rejects_locked_product(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    with with_product_flow_conn() as conn:
+    with with_conn() as conn:
         conn.execute(
-            text("UPDATE workpieces SET lock_reason='test fail', status='FAIL' WHERE workpiece='CHECK-001'")
+            text("UPDATE flow_workpieces SET lock_reason='test fail', workpiece_status='FAIL', is_locked=1 WHERE barcode='CHECK-001'")
         )
     response = _check(client)
     assert response.status_code == 200
@@ -123,8 +123,8 @@ def test_check_in_rejects_locked_product(client, isolated):
 def test_check_in_rejects_failed_result(client, isolated):
     _seed_resources(client)
     _inbound(client)
-    with with_product_flow_conn() as conn:
-        conn.execute(text("UPDATE workpieces SET status='FAIL' WHERE workpiece='CHECK-001'"))
+    with with_conn() as conn:
+        conn.execute(text("UPDATE flow_workpieces SET workpiece_status='FAIL' WHERE barcode='CHECK-001'"))
     response = _check(client)
     assert response.status_code == 200
     assert response.json()["success"] is False
@@ -171,9 +171,7 @@ def test_check_in_rejects_missing_resource(client, isolated):
     _seed_resources(client)
     _inbound(client)
     with with_conn() as conn:
-        conn.execute(
-            text("DELETE FROM process_step_resources WHERE process_code='PROC-001' AND step_no='1'")
-        )
+        conn.execute(text("DELETE FROM process_step_resources"))
     response = _check(client)
     assert response.status_code == 200
     assert response.json()["success"] is False

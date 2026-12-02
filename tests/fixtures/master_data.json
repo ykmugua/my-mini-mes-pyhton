@@ -171,12 +171,14 @@
     {
       "product_model": "P-1001",
       "product_name": "电源模块",
+      "default_process_code": "PROC-001",
       "remark": "",
       "enabled": true
     },
     {
       "product_model": "P-1002",
       "product_name": "控制板",
+      "default_process_code": "PROC-002",
       "remark": "待配置",
       "enabled": true
     }

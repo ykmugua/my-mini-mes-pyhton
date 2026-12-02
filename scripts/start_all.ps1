@@ -27,7 +27,7 @@ if ([string]::IsNullOrWhiteSpace($ApiBase)) {
     $ApiBase = "http://127.0.0.1:$ApiPort"
 }
 
-$logDir = Join-Path $env:TEMP "mini-mes-service-logs"
+$logDir = Join-Path $root "logs"
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 
 function Test-PortListening {

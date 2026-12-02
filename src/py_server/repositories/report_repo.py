@@ -1,4 +1,4 @@
-"""测试记录仓储入口：统一写入 TestRecord/TestRecordDetail。"""
+"""测试记录仓储入口。"""
 
 from __future__ import annotations
 
@@ -7,26 +7,18 @@ from .base import Conn
 
 
 def get_by_request_id(conn: Conn, request_id: str) -> dict | None:
-    """按 V1.3 业务幂等键查询测试记录。"""
     record = report_details_store.get_by_test_no(conn, request_id)
     if record is None:
         return None
     return {
-        "request_id": record.get("TestNo") or "",
-        "barcode": record.get("Barcode") or "",
-        "station": record.get("Station") or "",
-        "result": record.get("Result") or "",
+        "request_id": record.get("test_no") or "",
+        "barcode": record.get("barcode") or "",
+        "station": record.get("station_code") or "",
+        "result": record.get("result") or "",
     }
 
 
-def insert_report(
-    conn: Conn,
-    *,
-    report: dict,
-    details: list[dict],
-    report_engine=None,
-) -> int:
-    """写入统一测试记录主子表，返回主表 Id。"""
+def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engine=None) -> int:
     return report_details_store.insert_record(
         conn,
         test_no=report["request_id"],
@@ -37,6 +29,8 @@ def insert_report(
         traycode=report.get("traycode") or "/",
         programname=report["programname"],
         programversion=report["programversion"],
+        step_no=report.get("step_no"),
+        process_code=report.get("process_code"),
         testexecutetime=report["testexecutetime"],
         testlongtime=report["testlongtime"],
         result=report["result"],
@@ -47,23 +41,21 @@ def insert_report(
 
 
 def list_reports(barcode: str, conn: Conn, limit: int = 50, report_engine=None) -> list[dict]:
-    """按条码查询测试记录及明细。"""
     records = report_details_store.list_reports(barcode, conn=conn, limit=limit)
     for record in records:
-        record["request_id"] = record.get("TestNo") or ""
-        record["barcode"] = record.get("Barcode") or ""
-        record["componentcode"] = record.get("ComponentCode") or ""
-        record["station"] = record.get("Station") or ""
-        record["fixturecode"] = record.get("FixtureCode") or "/"
-        record["programname"] = record.get("ProgramName") or ""
-        record["programversion"] = record.get("ProgramVersion") or ""
-        record["testexecutetime"] = record.get("TestExecuteTime") or ""
-        record["testlongtime"] = record.get("TestLongTime") or ""
-        record["result"] = record.get("Result") or ""
-        record["isfinalreport"] = record.get("IsFinalReport") or "false"
+        record["request_id"] = record.get("test_no") or ""
+        record["componentcode"] = record.get("component_code") or ""
+        record["station"] = record.get("station_code") or ""
+        record["Station"] = record["station"]
+        record["fixturecode"] = record.get("fixture_code") or "/"
+        record["programname"] = record.get("program_name") or ""
+        record["programversion"] = record.get("program_version") or ""
+        record["testexecutetime"] = record.get("test_execute_time") or ""
+        record["testlongtime"] = record.get("test_long_time") or ""
+        record["result"] = record.get("result") or ""
+        record["isfinalreport"] = "true" if record.get("is_final_report") else "false"
     return records
 
 
 def has_barcode(conn: Conn, barcode: str) -> bool:
-    """判断条码是否已有测试记录。"""
     return report_details_store.has_barcode(conn, barcode)

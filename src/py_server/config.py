@@ -29,18 +29,8 @@ def data_dir() -> Path:
 
 
 def db_path() -> Path:
-    """执行 db_path。"""
+    """统一 MES SQLite 数据库。"""
     return _env_path("MES_DB_PATH", data_dir() / "mes.db")
-
-
-def details_db_path() -> Path:
-    """测试报告库：所有工序的 report_index 与明细表统一存储在这里。"""
-    return _env_path("MES_DETAILS_DB_PATH", data_dir() / "TestReport.db")
-
-
-def product_flow_db_path() -> Path:
-    """产品流转库：只放当前在制、流转历史和锁定历史。"""
-    return _env_path("MES_PRODUCT_FLOW_DB_PATH", data_dir() / "ProductFlow.db")
 
 
 def program_dir() -> Path:

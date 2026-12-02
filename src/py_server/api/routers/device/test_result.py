@@ -35,11 +35,14 @@ async def post_test_results_v1(
             headers={},
             report_one=services.report_test_result,
         )
-    except UploadValidationError as exc:
+    except UploadValidationError:
         return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
-    except UploadConflictError as exc:
+    except UploadConflictError:
         return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
-    except Exception as exc:
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("test result upload failed")
         return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
 
     return _envelope(True, "测试报告上次成功", "200")

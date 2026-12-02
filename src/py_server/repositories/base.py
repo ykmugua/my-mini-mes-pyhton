@@ -154,36 +154,6 @@ def with_read_conn() -> Iterator[Conn]:
         yield Conn(raw)
 
 
-@contextmanager
-def with_product_flow_conn() -> Iterator[Conn]:
-    """产品流转库事务连接。"""
-    with engine.get_product_flow_engine().connect() as raw:
-        with raw.begin():
-            yield Conn(raw)
-
-
-@contextmanager
-def with_product_flow_read_conn() -> Iterator[Conn]:
-    """产品流转库只读连接。"""
-    with engine.get_product_flow_engine().connect() as raw:
-        yield Conn(raw)
-
-
-@contextmanager
-def with_report_conn() -> Iterator[Conn]:
-    """测试报告库事务连接。"""
-    with engine.get_details_engine().connect() as raw:
-        with raw.begin():
-            yield Conn(raw)
-
-
-@contextmanager
-def with_report_read_conn() -> Iterator[Conn]:
-    """测试报告库只读连接。"""
-    with engine.get_details_engine().connect() as raw:
-        yield Conn(raw)
-
-
 def rows_to_dicts(rows: list[Row]) -> list[dict]:
     """执行 rows_to_dicts。"""
     return [dict(row) for row in rows]

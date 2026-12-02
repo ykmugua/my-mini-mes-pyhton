@@ -15,6 +15,8 @@ from .constants import (
     ACTIVE_PROGRAMS_SECTION,
     CREATE_PROGRAM_BUTTON,
     CREATE_PROGRAM_SECTION,
+    DISABLE_PROGRAM_BUTTON,
+    DISABLE_PROGRAM_VERSION_BUTTON,
     PROGRAM_HISTORY_MANAGEMENT_SECTION,
     PROGRAM_HISTORY_SECTION,
     PROGRAM_VERSIONS_SECTION,
@@ -307,25 +309,23 @@ def _render_program_history(read_only: bool, programs: list[dict]) -> None:
     st.dataframe(frame, hide_index=True, width="stretch", alt="程序历史版本列表")
     if read_only:
         return
-    ids = [item["program_id"] for item in history]
-    versions = [item["program_version"] for item in history]
+    version_items = [item for item in history if item.get("version_id") is not None]
+    ids = [int(item["version_id"]) for item in version_items]
+    if not ids:
+        st.info("该程序暂无可操作的版本记录")
+        return
+    versions = [item["program_version"] for item in version_items]
     choice = st.selectbox(
-        "选择要删除的版本",
+        "选择要停用/删除的版本",
         options=ids,
-        format_func=lambda pid: next(
-            (f"{v}（ID {pid}）" for p, v in zip(ids, versions) if p == pid),
-            str(pid),
-        ),
+        format_func=lambda pid: f"{versions[ids.index(pid)]}（ID {pid}）" if pid in ids else str(pid),
         key="history_delete_choice",
     )
-    if st.button("删除该版本", type="secondary", icon=":material/delete:", key="history_delete_btn"):
+    if st.button("停用/删除该版本", type="secondary", icon=":material/delete:", key="history_delete_btn"):
         st.session_state["pending_history_program_delete"] = {
-            "program_id": choice,
             "program_name": selected,
-            "version": next(
-                (v for p, v in zip(ids, versions) if p == choice),
-                str(choice),
-            ),
+            "version_id": int(choice),
+            "version": versions[ids.index(int(choice))] if int(choice) in ids else str(choice),
         }
 
 
@@ -450,8 +450,8 @@ def render_page() -> None:
             "版本说明": _version_meta(p, p["program_version"])[0],
             "SHA256": _version_meta(p, p["program_version"])[1],
             "下载地址": _version_meta(p, p["program_version"])[2],
-            "删除": "删除",
-        } for p in latest_programs], columns=["选择", "程序名", "版本", "启用", "版本说明", "SHA256", "下载地址", "删除"])
+            DISABLE_PROGRAM_BUTTON: DISABLE_PROGRAM_BUTTON,
+        } for p in latest_programs], columns=["选择", "程序名", "版本", "启用", "版本说明", "SHA256", "下载地址", DISABLE_PROGRAM_BUTTON])
         column_config = {
             "选择": st.column_config.CheckboxColumn("选择", default=False, width="small",
                                                    help="勾选后查看该程序历史版本并编辑"),
@@ -461,14 +461,14 @@ def render_page() -> None:
             "版本说明": st.column_config.TextColumn("版本说明", width="large"),
             "SHA256": st.column_config.TextColumn("SHA256", disabled=True, width="medium"),
             "下载地址": st.column_config.LinkColumn("下载地址", display_text="下载", disabled=True, width="small"),
-            "删除": st.column_config.ButtonColumn(
-                "删除", type="tertiary", on_click=_request_program_delete,
+            DISABLE_PROGRAM_BUTTON: st.column_config.ButtonColumn(
+                DISABLE_PROGRAM_BUTTON, type="tertiary", on_click=_request_program_delete,
                 key="program_delete_click", width="small",
             ),
         }
         edited_programs: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(frame.drop(columns=["删除"]), column_config=column_config,
+            st.dataframe(frame.drop(columns=[DISABLE_PROGRAM_BUTTON]), column_config=column_config,
                          hide_index=True, width="stretch", alt="当前运行程序列表")
         else:
             edited_programs = st.data_editor(
@@ -526,7 +526,7 @@ def render_page() -> None:
                         st.toast("程序修改已保存")
                         st.rerun()
 
-        # 删除程序（最后一列按钮触发，弹框确认）
+        # 停用/删除程序（最后一列按钮触发，弹框确认）
         pending = st.session_state.get("pending_program_delete")
         if pending:
             target = next((q for q in programs if q["program_name"] == pending), None)
@@ -563,15 +563,15 @@ def render_page() -> None:
                     "版本说明": v.get("version_description", ""),
                     "SHA256": str(v.get("sha256", ""))[:16],
                     "下载地址": v.get("download_url", ""),
-                    "删除": "删除",
-                } for v in versions], columns=["版本", "版本说明", "SHA256", "下载地址", "删除"])
+                    DISABLE_PROGRAM_VERSION_BUTTON: DISABLE_PROGRAM_VERSION_BUTTON,
+                } for v in versions], columns=["版本", "版本说明", "SHA256", "下载地址", DISABLE_PROGRAM_VERSION_BUTTON])
                 hist_config = {
                     "版本": st.column_config.TextColumn("版本", disabled=True),
                     "版本说明": st.column_config.TextColumn("版本说明", width="large"),
                     "SHA256": st.column_config.TextColumn("SHA256", disabled=True),
                     "下载地址": st.column_config.LinkColumn("下载地址", display_text="下载", disabled=True),
-                    "删除": st.column_config.ButtonColumn(
-                        "删除", type="tertiary", on_click=_request_program_version_delete,
+                    DISABLE_PROGRAM_VERSION_BUTTON: st.column_config.ButtonColumn(
+                        DISABLE_PROGRAM_VERSION_BUTTON, type="tertiary", on_click=_request_program_version_delete,
                         key="program_version_delete_click", width="small",
                     ),
                 }
@@ -579,7 +579,7 @@ def render_page() -> None:
                 st.session_state["_program_version_program"] = selected
                 if read_only:
                     st.dataframe(
-                        hist_frame.drop(columns=["删除"]), hide_index=True,
+                        hist_frame.drop(columns=[DISABLE_PROGRAM_VERSION_BUTTON]), hide_index=True,
                         width="stretch", alt="历史程序版本列表",
                     )
                 else:
@@ -680,8 +680,8 @@ def _clear_pending_program_delete() -> None:
 def _confirm_delete_program(prog: dict[str, Any]) -> None:
     """执行 confirm_delete_program。"""
     name = prog["program_name"]
-    st.write(f"确定删除程序 **{name}** 及其所有版本吗？")
-    st.caption("删除后该程序的版本记录将一并移除。")
+    st.write(f"确定停用/删除程序 **{name}** 及其所有版本吗？")
+    st.caption("被引用的程序将停用；未被引用时才物理删除。历史记录会保留。")
     with st.container(horizontal=True, horizontal_alignment="left"):
         if st.button("取消", key="cancel_delete_program"):
             _clear_pending_program_delete()
@@ -696,7 +696,7 @@ def _confirm_delete_program(prog: dict[str, Any]) -> None:
             master.save_key("program_versions")
             st.session_state.pop("program_selected_name", None)
             _clear_pending_program_delete()
-            st.toast(f"已删除程序 {name}")
+            st.toast(f"已处理程序 {name}")
             st.rerun()
 
 
@@ -708,20 +708,20 @@ def _clear_pending_history_program_delete() -> None:
 @st.dialog("确认删除程序版本", icon=":material/delete_forever:", on_dismiss=_clear_pending_history_program_delete)
 def _confirm_delete_history_version(pending: dict[str, Any]) -> None:
     """执行 confirm_delete_history_version。"""
-    st.write(f"确定删除程序 **{pending['program_name']}** 的版本 **{pending['version']}** 吗？")
-    st.caption("删除后该历史版本记录将被移除。")
+    st.write(f"确定停用/删除程序 **{pending['program_name']}** 的版本 **{pending['version']}** 吗？")
+    st.caption("被引用的版本将停用；未被引用时才物理删除。")
     with st.container(horizontal=True, horizontal_alignment="left"):
         if st.button("取消", key="cancel_delete_history_version"):
             _clear_pending_history_program_delete()
             st.rerun()
         if st.button("确认删除", type="primary", key="confirm_delete_history_version"):
             try:
-                client.delete_program_version(pending["program_id"])
+                client.delete_program_version(int(pending["version_id"]))
             except Exception as exc:
                 st.error(f"删除失败：{exc}")
                 return
             _clear_pending_history_program_delete()
-            st.toast("已删除该版本程序")
+            st.toast("已处理该版本程序")
             st.rerun()
 
 
@@ -733,8 +733,8 @@ def _clear_pending_program_version_delete() -> None:
 @st.dialog("确认删除程序版本", icon=":material/delete_forever:", on_dismiss=_clear_pending_program_version_delete)
 def _confirm_delete_program_version(program_name: str, version: str) -> None:
     """执行 confirm_delete_program_version。"""
-    st.write(f"确定删除程序 **{program_name}** 的版本 **{version}** 吗？")
-    st.caption("删除后该版本记录将从程序和版本库中一并移除。")
+    st.write(f"确定停用/删除程序 **{program_name}** 的版本 **{version}** 吗？")
+    st.caption("被引用的版本将停用；未被引用时才物理删除。")
     with st.container(horizontal=True, horizontal_alignment="left"):
         if st.button("取消", key="cancel_delete_program_version"):
             _clear_pending_program_version_delete()

@@ -77,16 +77,16 @@ class InterlockPolicy:
                 False, InterlockReason.WORKPIECE_LOCKED, workpiece.lock_reason or "工件已锁定"
             )
 
-        # 第三步：工件非 FAIL？
-        if workpiece and workpiece.status.value == "FAIL":
-            return InterlockDecision(
-                False, InterlockReason.WORKPIECE_FAILED, "工件存在 FAIL 记录，已锁定"
-            )
-
-        # 第四步：存在人工放行记录 → 允许
+        # 第三步：存在人工放行记录 → 允许；解锁后保持 FAIL 质量记录也不再拦截。
         if workpiece and workpiece.manual_release_at:
             return InterlockDecision(
                 True, InterlockReason.MANUAL_RELEASE, "人工解锁放行", manual_release=True
+            )
+
+        # 第四步：工件非 FAIL？
+        if workpiece and workpiece.status.value == "FAIL":
+            return InterlockDecision(
+                False, InterlockReason.WORKPIECE_FAILED, "工件存在 FAIL 记录，已锁定"
             )
 
         # 第五步：前道关键设备均有可信 PASS

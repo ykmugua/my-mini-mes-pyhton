@@ -1,122 +1,108 @@
-"""设备卡片状态：由 TestRecord/TestRecordDetail 实时聚合。"""
+"""设备卡片聚合：新版 test_records。"""
 
 from __future__ import annotations
 
-from typing import Any
+from sqlalchemy import select
 
-from .. import config, db
-from ..constants import DEVICE_STATUS_TESTING, STATUS_FAIL_TEXT, STATUS_PASS_TEXT
-from .base import Conn, with_report_read_conn
+from .. import db, engine
+from ..constants import STATUS_FAIL_TEXT, STATUS_PASS_TEXT
+from .base import Conn, with_read_conn
 
 
-def _as_dict(row: Any) -> dict[str, Any]:
-    """兼容 SQLAlchemy Row 与 Conn 包装 Row。"""
+def _as_dict(row) -> dict:
     mapping = getattr(row, "_mapping", None)
-    if mapping is not None:
-        return dict(mapping)
-    return dict(row)
+    return dict(mapping) if mapping is not None else dict(row)
+
+
+def _duration_seconds(value: object) -> int:
+    """把 HH:mm:ss.SSS 文本或旧整数秒统一转换为秒。"""
+    if value in (None, ""):
+        return 0
+    if isinstance(value, (int, float)):
+        return max(0, int(value))
+    try:
+        parts = str(value).split(":")
+        if len(parts) == 3:
+            return max(0, int(int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])))
+        return max(0, int(float(parts[0])))
+    except (TypeError, ValueError):
+        return 0
 
 
 def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
-    """读取设备最新测试记录并转换为卡片汇总结构。"""
-    from sqlalchemy import select
-    from .. import engine
-
-    def _query(active_conn: Conn) -> dict | None:
-        row = active_conn.execute(
+    def _query(active: Conn) -> dict | None:
+        rows = active.execute(
             select(engine.test_records)
-            .where(engine.test_records.c.Station == device_id)
-            .order_by(engine.test_records.c.Id.desc())
-            .limit(1)
-        ).fetchone()
-        if row is None:
-            return None
-        data = _as_dict(row)
-        records = active_conn.execute(
-            select(engine.test_records).where(engine.test_records.c.Station == device_id)
+            .where(engine.test_records.c.station_code == device_id)
+            .order_by(engine.test_records.c.id.desc())
         ).fetchall()
-        total = len(records)
-        fail_count = sum(1 for r in records if str(_as_dict(r).get("Result")) == "FAIL")
-        passed = sum(1 for r in records if str(_as_dict(r).get("Result")) == "PASS")
+        if not rows:
+            return None
+        records = [_as_dict(row) for row in rows]
+        latest = records[0]
         first_seen: dict[str, int] = {}
-        for r in records:
-            item = _as_dict(r)
-            code = str(item.get("Barcode") or "")
-            rid = int(item.get("Id") or 0)
-            if code:
-                first_seen[code] = min(first_seen.get(code, rid), rid)
+        for record in records:
+            barcode = str(record.get("barcode") or "")
+            first_seen[barcode] = min(first_seen.get(barcode, int(record["id"])), int(record["id"]))
         retest_pass = sum(
             1 for r in records
-            if str(_as_dict(r).get("Result")) == "PASS"
-            and first_seen.get(str(_as_dict(r).get("Barcode") or ""), 0) != int(_as_dict(r).get("Id") or 0)
+            if r.get("result") == "PASS" and first_seen.get(str(r.get("barcode") or ""), 0) != int(r["id"])
         )
-        result = str(data.get("Result") or "")
-        status = STATUS_FAIL_TEXT if result == "FAIL" else STATUS_PASS_TEXT
-        duration = db.parse_ts(data.get("TestLongTime"))
-        duration_seconds = int((duration - db.parse_ts("1970/1/1 00:00:00.000")).total_seconds()) if duration else 0
-        since = db.parse_ts(data.get("TestExecuteTime"))
+        passed = sum(1 for r in records if r.get("result") == "PASS")
+        executed = db.parse_ts(latest.get("test_execute_time"))
         return {
             "device_id": device_id,
             "name": device_id,
-            "status": status,
-            "barcode": data.get("Barcode") or "无条码",
-            "total": total,
+            "status": STATUS_FAIL_TEXT if latest.get("result") == "FAIL" else STATUS_PASS_TEXT,
+            "barcode": latest.get("barcode") or "无条码",
+            "total": len(records),
             "first_pass": max(0, passed - retest_pass),
             "retest_pass": retest_pass,
-            "fail": fail_count,
-            "status_since": int(since.timestamp()) if since else 0,
-            "test_duration": max(0, duration_seconds),
+            "fail": sum(1 for r in records if r.get("result") == "FAIL"),
+            "status_since": int(executed.timestamp()) if executed else 0,
+            "test_duration": _duration_seconds(latest.get("test_long_time")),
         }
-
     if conn is not None:
         return _query(conn)
-    with with_report_read_conn() as own:
+    with with_read_conn() as own:
         return _query(own)
 
 
 def get_all(conn: Conn | None = None) -> list[dict]:
-    """读取所有有测试记录的设备卡片。"""
-    from sqlalchemy import select
-    from .. import engine
-
-    with with_report_read_conn() as own:
-        rows = own.execute(select(engine.test_records.c.Station).distinct()).fetchall()
-    return [item for device in (str(row[0]) for row in rows) if (item := get_by_device(device, conn))]
+    with with_read_conn() as own:
+        rows = own.execute(select(engine.test_records.c.device_id).distinct()).fetchall()
+    return [item for row in rows if row[0] and (item := get_by_device(str(row[0]), conn))]
 
 
 def list_fail_details(device_id: str, conn: Conn | None = None, limit: int = 50) -> list[dict]:
-    """由测试记录明细生成失败项列表。"""
-    from sqlalchemy import select
-    from .. import engine
-
-    with with_report_read_conn() as own:
+    with with_read_conn() as own:
         rows = own.execute(
             select(engine.test_records, engine.test_record_details)
-            .join(engine.test_record_details, engine.test_records.c.Id == engine.test_record_details.c.RecordId)
+            .join(engine.test_record_details, engine.test_records.c.id == engine.test_record_details.c.record_id)
             .where(
-                engine.test_records.c.Station == device_id,
-                engine.test_record_details.c.TestResult == "false",
+                engine.test_records.c.station_code == device_id,
+                engine.test_record_details.c.test_result == "false",
             )
-            .order_by(engine.test_records.c.Id.desc())
+            .order_by(engine.test_records.c.id.desc())
             .limit(limit)
         ).fetchall()
     return [
         {
-            "test_item": _as_dict(row).get("TestItem"),
-            "barcode": _as_dict(row).get("Barcode"),
-            "failed_at": _as_dict(row).get("TestExecuteTime"),
+            "test_item": _as_dict(row).get("test_item") or "",
+            "barcode": _as_dict(row).get("barcode") or "",
+            "failed_at": _as_dict(row).get("test_execute_time") or "",
         }
         for row in rows
     ]
 
 
 def ensure_device(conn: Conn, device_id: str, name: str) -> None:
-    """兼容旧调用：卡片状态改为实时聚合，不再单独建汇总行。"""
+    return None
 
 
-def apply_result(conn: Conn, **kwargs: Any) -> None:
-    """兼容旧调用：结果已由 TestRecord/TestRecordDetail 写入。"""
+def apply_result(conn: Conn, **kwargs) -> None:
+    return None
 
 
-def apply_test_start(conn: Conn, **kwargs: Any) -> None:
-    """兼容旧调用：测试中状态由设备状态和心跳维护，不再写汇总表。"""
+def apply_test_start(conn: Conn, **kwargs) -> None:
+    return None

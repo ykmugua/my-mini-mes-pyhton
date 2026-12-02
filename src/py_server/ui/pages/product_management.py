@@ -26,7 +26,7 @@ PRODUCT_COLUMNS = [
     "启用",
     "备注",
 ]
-ROUTE_COLUMNS = ["当前工序", "成功下站", "失败下站"]
+ROUTE_COLUMNS = ["顺序号", "工序"]
 PRODUCT_DELETE_CLICK_KEY = "product_delete_click"
 PENDING_PRODUCT_DELETE_KEY = "pending_product_delete"
 ROUTE_DELETE_CLICK_KEY = "product_route_delete_click"

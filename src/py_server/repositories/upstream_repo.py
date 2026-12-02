@@ -1,75 +1,74 @@
-"""upstream_devices 的 SQL（唯一写 SQL 处）。"""
+"""前道设备规则仓储：新版字段 product_model。"""
 
 from __future__ import annotations
 
 from sqlalchemy import delete, select
 
 from .. import engine
-from .base import Conn, rows_to_dicts, with_read_conn, with_report_read_conn
+from .base import Conn, rows_to_dicts, with_read_conn
 
 u = engine.upstream_devices
 
 
+def _as_dict(row) -> dict:
+    mapping = getattr(row, "_mapping", None)
+    return dict(mapping) if mapping is not None else dict(row)
+
+
 def list_rules(conn: Conn | None = None) -> list[dict]:
-    """列出rules。"""
-    if conn is None:
-        with with_read_conn() as c:
-            return list_rules(c)
-    stmt = select(u).order_by(u.c.device_id, u.c.upstream_device_id)
-    return rows_to_dicts(conn.execute(stmt).fetchall())
+    def _query(active: Conn) -> list[dict]:
+        rows = rows_to_dicts(active.execute(select(u).order_by(u.c.id)).fetchall())
+        for row in rows:
+            row["product"] = row.get("product_model") or ""
+        return rows
+    if conn is not None:
+        return _query(conn)
+    with with_read_conn() as c:
+        return _query(c)
 
 
 def replace_rules(conn: Conn, cleaned: list[dict]) -> None:
-    """替换rules。"""
     conn.execute(delete(u))
-    if cleaned:
-        conn.execute(u.insert(), cleaned)
+    for row in cleaned:
+        conn.execute(u.insert().values(
+            product_model=row.get("product") or None,
+            device_id=row.get("device_id"),
+            upstream_device_id=row.get("upstream_device_id"),
+            remark=row.get("remark") or "",
+        ))
 
 
 def upstream_devices(conn: Conn, product: str, device_id: str) -> list[str]:
-    """执行 upstream_devices。"""
-    stmt = (
-        select(u.c.upstream_device_id)
-        .where(u.c.device_id == device_id, (u.c.product == product) | (u.c.product == ""))
-        .order_by(u.c.upstream_device_id)
-    )
-    seen: set[str] = set()
+    rows = list_rules(conn)
     result: list[str] = []
-    for row in conn.execute(stmt).fetchall():
-        upstream = str(row[0])
-        if upstream not in seen:
-            seen.add(upstream)
+    for row in rows:
+        if str(row.get("device_id") or "") != device_id:
+            continue
+        rule_product = str(row.get("product_model") or "")
+        if rule_product and rule_product != product:
+            continue
+        upstream = str(row.get("upstream_device_id") or "")
+        if upstream and upstream not in result:
             result.append(upstream)
     return result
 
 
 def has_trusted_pass(conn: Conn, *, workpiece: str, device_id: str, product: str) -> bool:
-    """检查前道设备是否已有 PASS 测试记录。"""
     from . import report_details_store
-    with with_report_read_conn() as report_conn:
-        records = report_details_store.list_records(
-            barcode=workpiece, station=device_id, result="PASS", limit=1, conn=report_conn
-        )
-        return any(str(r.get("ComponentCode") or "") == product for r in records)
+    records = report_details_store.list_records(barcode=workpiece, station=device_id, result="PASS", limit=1, conn=conn)
+    return bool(records)
 
 
 def list_devices(conn: Conn | None = None) -> list[str]:
-    """列出devices。"""
-    if conn is None:
-        with with_read_conn() as c:
-            return list_devices(c)
-    from sqlalchemy import union_all
-
-    q1 = select(engine.program_bindings.c.device_id)
-    q3 = select(u.c.device_id)
-    q4 = select(u.c.upstream_device_id)
-    from sqlalchemy import text
-    stmt = union_all(q1, q3, q4).order_by(text('1'))
-    devices = {str(row[0]) for row in conn.execute(stmt).fetchall()}
-    from . import report_details_store
-    devices.update(
-        str(row.get("Station") or "")
-        for row in report_details_store.list_records(limit=10000)
-        if row.get("Station")
-    )
-    return sorted(devices)
+    def _query(active: Conn) -> list[str]:
+        devices = {str(row[0]) for row in active.execute(select(engine.devices.c.device_id)).fetchall() if row[0]}
+        for row in list_rules(active):
+            if row.get("device_id"):
+                devices.add(str(row["device_id"]))
+            if row.get("upstream_device_id"):
+                devices.add(str(row["upstream_device_id"]))
+        return sorted(devices)
+    if conn is not None:
+        return _query(conn)
+    with with_read_conn() as c:
+        return _query(c)

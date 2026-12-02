@@ -18,27 +18,47 @@ from .pages.constants import (
 
 
 def _result_frame(results: list[dict]) -> pd.DataFrame:
-    """工件流转查询：按 product_overview 字段顺序展示，隐藏内部 id。"""
-    frame = pd.DataFrame([dict(row) for row in results])
-    if "id" in frame.columns:
-        frame = frame.drop(columns=["id"])
-    return frame
+    """工件流转查询：按 flow_product_overview 新字段顺序展示，隐藏内部主键/外键。"""
+    columns = [
+        "barcode",
+        "product_model",
+        "process_code",
+        "flow_status",
+        "current_step",
+        "next_step",
+        "tray_code",
+        "tray_slot",
+        "last_test_result",
+        "last_test_device_id",
+        "last_test_at",
+        "last_event_type",
+        "last_event_note",
+        "updated_at",
+    ]
+    return pd.DataFrame([{key: row.get(key, "") for key in columns} for row in results], columns=columns)
 
 
 def _report_query_frame(results: list[dict]) -> pd.DataFrame:
-    """测试报告总览列表：按 mesUploadTestDataFormat.json 主字段顺序展示。"""
+    """测试报告总览列表：按 test_records 新字段顺序展示。"""
     frame = pd.DataFrame([{
         "barcode": r.get("barcode") or "",
-        "componentcode": r.get("componentcode") or "",
-        "station": r.get("station") or "",
-        "fixturecode": r.get("fixturecode") or "/",
-        "traycode": MISSING_TRAYCODE if is_missing_traycode(r.get("traycode")) else r.get("traycode"),
-        "programname": r.get("programname") or "",
-        "programversion": r.get("programversion") or "",
-        "testexecutetime": r.get("testexecutetime") or "",
-        "testlongtime": r.get("testlongtime") or "",
+        "product_model": r.get("product_model") or "",
+        "component_code": r.get("component_code") or "",
+        "process_code": r.get("process_code") or "",
+        "step_no": r.get("step_no") or "",
+        "station_code": r.get("station_code") or "",
+        "device_id": r.get("device_id") or "",
+        "fixture_code": r.get("fixture_code") or "/",
+        "tray_code": MISSING_TRAYCODE if is_missing_traycode(r.get("tray_code")) else r.get("tray_code"),
+        "program_name": r.get("program_name") or "",
+        "program_version": r.get("program_version") or "",
+        "test_execute_time": r.get("test_execute_time") or "",
+        "test_long_time": r.get("test_long_time") or "",
         "result": r.get("result") or "",
-        "isfinalreport": r.get("isfinalreport") or "",
+        "is_final_report": str(r.get("is_final_report") or "false"),
+        "fail_count": r.get("fail_count") or 0,
+        "fail_test_steps": ", ".join(r.get("fail_test_steps") or []) if isinstance(r.get("fail_test_steps"), list) else str(r.get("fail_test_steps") or ""),
+        "create_time": r.get("create_time") or "",
     } for r in results])
     return frame
 
@@ -56,21 +76,21 @@ def _render_report_query() -> None:
         return ["全部"] + sorted({str(v) for v in values if v not in (None, "")})
 
     barcode_options = opts(options.get("barcodes", []))
-    product_options = opts(options.get("products", []))
-    traycode_options = opts(options.get("traycodes", []))
-    fixturecode_options = opts(options.get("fixturecodes", []))
+    product_options = opts(options.get("component_codes", []))
+    traycode_options = opts(options.get("tray_codes", []))
+    fixturecode_options = opts(options.get("fixture_codes", []))
     result_options = ["全部", "PASS", "FAIL"]
     isfinalreport_options = ["全部", "true", "false"]
     steps = options.get("steps", [])
     display_step_options = [
         "全部",
         *[
-            f"{row['step_no']} · {row['step_name'] or row['db_name']}"
+            f"{row['step_no']} · {row['step_name'] or row['source_table']}"
             for row in steps
         ],
     ]
     step_display_to_no = {
-        f"{row['step_no']} · {row['step_name'] or row['db_name']}": row["step_no"]
+        f"{row['step_no']} · {row['step_name'] or row['source_table']}": row["step_no"]
         for row in steps
     }
 
@@ -84,26 +104,26 @@ def _render_report_query() -> None:
             persist_state="session",
         )
         report_product = c2.selectbox(
-            "componentcode",
+            "component_code",
             product_options,
             key="pq_report_product",
             persist_state="session",
         )
         report_station = c3.selectbox(
-            "station",
-            opts(options.get("stations", [])),
+            "station_code",
+            opts(options.get("station_codes", [])),
             key="pq_report_station",
             persist_state="session",
         )
         report_fixturecode = c4.selectbox(
-            "fixturecode",
+            "fixture_code",
             fixturecode_options,
             key="pq_report_fixturecode",
             persist_state="session",
         )
         c5, c6, c7, c8 = st.columns(4)
         report_traycode = c5.selectbox(
-            "traycode",
+            "tray_code",
             traycode_options,
             key="pq_report_traycode",
             persist_state="session",
@@ -115,7 +135,7 @@ def _render_report_query() -> None:
             persist_state="session",
         )
         report_isfinalreport = c7.selectbox(
-            "isfinalreport",
+            "is_final_report",
             isfinalreport_options,
             key="pq_report_isfinalreport",
             persist_state="session",
@@ -154,10 +174,8 @@ def _render_report_query() -> None:
             rows = []
         st.session_state["pq_report_rows"] = rows
     rows = st.session_state.get("pq_report_rows", [])
-    if submitted and not rows:
-        st.info("暂无匹配测试报告")
-        return
     if not rows:
+        st.info("暂无匹配测试报告")
         return
 
     event = st.dataframe(
@@ -176,7 +194,7 @@ def _render_report_query() -> None:
         idx = selection[0]
         if isinstance(idx, int) and 0 <= idx < len(rows):
             selected = rows[idx]
-            key = f"{selected.get('barcode')}|{selected.get('step_no')}|{selected.get('id')}"
+            key = f"{selected.get('barcode')}|{selected.get('step_no')}|{selected.get('test_execute_time')}"
             st.session_state["pq_report_current"] = key
         else:
             st.session_state.pop("pq_report_current", None)
@@ -198,34 +216,40 @@ def _render_selected_report_detail(selected: dict | None = None) -> None:
     with st.container(border=True):
         st.caption(
             f"工件条码 {barcode} · 工序 {step_no or '默认'} · "
-            f"来源 {selected.get('source_db') or ''}"
+            f"来源 test_records"
         )
         st.session_state["pq_report_detail_caption"] = "选中的测试报告总览"
         st.dataframe(
             pd.DataFrame([{
                 "barcode": selected.get("barcode") or "",
-                "componentcode": selected.get("componentcode") or "",
-                "station": selected.get("station") or "",
-                "fixturecode": selected.get("fixturecode") or "/",
-        "traycode": MISSING_TRAYCODE if is_missing_traycode(selected.get("traycode")) else selected.get("traycode"),
-                "programname": selected.get("programname") or "",
-                "programversion": selected.get("programversion") or "",
-                "testexecutetime": selected.get("testexecutetime") or "",
-                "testlongtime": selected.get("testlongtime") or "",
+                "product_model": selected.get("product_model") or "",
+                "component_code": selected.get("component_code") or "",
+                "process_code": selected.get("process_code") or "",
+                "step_no": selected.get("step_no") or "",
+                "station_code": selected.get("station_code") or "",
+                "device_id": selected.get("device_id") or "",
+                "fixture_code": selected.get("fixture_code") or "/",
+                "tray_code": MISSING_TRAYCODE if is_missing_traycode(selected.get("tray_code")) else selected.get("tray_code"),
+                "program_name": selected.get("program_name") or "",
+                "program_version": selected.get("program_version") or "",
+                "test_execute_time": selected.get("test_execute_time") or "",
+                "test_long_time": selected.get("test_long_time") or "",
                 "result": selected.get("result") or "",
-                "isfinalreport": selected.get("isfinalreport") or "",
-                "failed_step": selected.get("failed_step") or "",
+                "is_final_report": str(selected.get("is_final_report") or "false"),
+                "fail_count": selected.get("fail_count") or 0,
+                "fail_test_steps": ", ".join(selected.get("fail_test_steps") or []) if isinstance(selected.get("fail_test_steps"), list) else str(selected.get("fail_test_steps") or ""),
+                "create_time": selected.get("create_time") or "",
             }]),
             hide_index=True,
             width="stretch",
             alt="选中的测试报告总览",
         )
-        details_table = str(selected.get("details_table") or "")
-        if not details_table:
+        record_id = str(selected.get("record_id") or "")
+        if not record_id:
             st.info("该测试报告暂无测试明细")
             return
         try:
-            details = client.report_details(details_table, step_no)
+            details = client.report_details(record_id, step_no)
         except ServiceError as exc:
             st.error(f"读取测试明细失败：{exc}")
             return
@@ -248,7 +272,7 @@ def _render_selected_report_detail(selected: dict | None = None) -> None:
 
 
 def _render_query() -> list[dict]:
-    """查询 product_overview；筛选项同样来自 product_overview。"""
+    """查询 flow_product_overview；筛选项同样来自新版 Flow 表。"""
     with st.container(border=True):
         st.subheader(QUERY_CONDITIONS_SECTION)
         try:
@@ -258,22 +282,26 @@ def _render_query() -> list[dict]:
         def opts(values):
             """执行 opts。"""
             return ["全部"] + sorted({str(v) for v in values if v not in (None, "")})
-        products = opts([r.get("componentcode") for r in overview_rows])
+        products = opts([r.get("product_model") for r in overview_rows])
         process_codes = opts([r.get("process_code") for r in overview_rows])
         workpiece_options = opts([r.get("barcode") for r in overview_rows])
-        traycodes = opts([r.get("traycode") for r in overview_rows])
+        traycodes = opts([r.get("tray_code") for r in overview_rows])
         tray_slots = opts([r.get("tray_slot") for r in overview_rows])
         test_step_options = opts([r.get("current_step") for r in overview_rows])
+        flow_status_options = opts([r.get("flow_status") for r in overview_rows])
+        device_options = opts([r.get("last_test_device_id") for r in overview_rows])
 
         c1, c2, c3, c4 = st.columns(4)
         workpiece = c1.selectbox("barcode", workpiece_options, key="pq_workpiece")
-        product = c2.selectbox("componentcode", products, key="pq_product")
+        product = c2.selectbox("product_model", products, key="pq_product")
         process_code = c3.selectbox("process_code", process_codes, key="pq_process_code")
-        traycode = c4.selectbox("traycode", traycodes, key="pq_traycode")
+        traycode = c4.selectbox("tray_code", traycodes, key="pq_traycode")
         c5, c6, c7, _ = st.columns(4)
         tray_slot = c5.selectbox("tray_slot", tray_slots, key="pq_tray_slot")
-        board_status = c6.selectbox("board_status", ["全部", "normal", "lock", "final"], key="pq_board_status")
+        flow_status = c6.selectbox("flow_status", flow_status_options or ["全部"], key="pq_flow_status")
         test_step = c7.selectbox("current_step", test_step_options, key="pq_test_step")
+        c1, c2 = st.columns(2)
+        last_test_device = c1.selectbox("last_test_device_id", device_options, key="pq_last_test_device")
         query = st.button(QUERY_BUTTON, key="pq_query_btn", icon=":material/search:")
 
     # 结果常驻 session_state：首次进入自动加载全部；之后只在点“查询”时更新
@@ -284,12 +312,13 @@ def _render_query() -> list[dict]:
         try:
             st.session_state["pq_results"] = client.product_flow_overview(
                 barcode=None if workpiece == "全部" else workpiece,
-                componentcode=None if product == "全部" else product,
+                product_model=None if product == "全部" else product,
                 process_code=None if process_code == "全部" else process_code,
-                traycode=None if traycode == "全部" else traycode,
+                tray_code=None if traycode == "全部" else traycode,
                 tray_slot=None if tray_slot == "全部" else tray_slot,
-                board_status=None if board_status == "全部" else board_status,
+                flow_status=None if flow_status == "全部" else flow_status,
                 current_step=None if test_step == "全部" else test_step,
+                last_test_device_id=None if last_test_device == "全部" else last_test_device,
             )
             # 已选工件若仍在新结果中则保留；否则清掉，避免详情指向旧数据
             current = st.session_state.get("pq_current")
@@ -354,19 +383,26 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
         st.info("该工件暂无测试报告总览")
         return
 
-    # 列顺序严格按 mesUploadTestDataFormat.json 的字段顺序
+    # 列顺序按新版 test_records 字段顺序
     ov_frame = pd.DataFrame([{
-        "station": r.get("station") or "",
-        "componentcode": r.get("componentcode") or "",
-        "traycode": MISSING_TRAYCODE if is_missing_traycode(r.get("traycode")) else r.get("traycode"),
         "barcode": r.get("barcode") or "",
-        "programname": r.get("programname") or "",
-        "programversion": r.get("programversion") or "",
-        "testexecutetime": r.get("testexecutetime") or "",
-        "testlongtime": r.get("testlongtime") or "",
+        "product_model": r.get("product_model") or "",
+        "component_code": r.get("component_code") or "",
+        "process_code": r.get("process_code") or "",
+        "step_no": r.get("step_no") or "",
+        "station_code": r.get("station_code") or "",
+        "device_id": r.get("device_id") or "",
+        "fixture_code": r.get("fixture_code") or "/",
+        "tray_code": MISSING_TRAYCODE if is_missing_traycode(r.get("tray_code")) else r.get("tray_code"),
+        "program_name": r.get("program_name") or "",
+        "program_version": r.get("program_version") or "",
+        "test_execute_time": r.get("test_execute_time") or "",
+        "test_long_time": r.get("test_long_time") or "",
         "result": r.get("result") or "",
-        "isfinalreport": r.get("isfinalreport") or "",
-        "failed_step": r.get("failed_step") or "",
+        "is_final_report": str(r.get("is_final_report") or "false"),
+        "fail_count": r.get("fail_count") or 0,
+        "fail_test_steps": ", ".join(r.get("fail_test_steps") or []) if isinstance(r.get("fail_test_steps"), list) else str(r.get("fail_test_steps") or ""),
+        "create_time": r.get("create_time") or "",
     } for r in overview])
     event = st.dataframe(
         ov_frame, hide_index=True, width="stretch", height=200,
@@ -383,7 +419,7 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
     # 下块：details
     st.markdown("**测试明细**")
     try:
-        details = client.report_details(selected["details_table"], step_no)
+        details = client.report_details(str(selected.get("record_id") or ""), step_no)
     except ServiceError as exc:
         st.error(f"读取明细失败：{exc}")
         return
@@ -427,7 +463,7 @@ def _render_product_flow(barcode: str | None = None) -> None:
 def render() -> None:
     """执行 render。"""
     st.title(PAGE_TITLE_PRODUCT_QUERY)
-    st.caption("按条件查询 product_overview；选中行后显示流转明细和测试履历。")
+    st.caption("按条件查询 flow_product_overview；选中行后显示流转明细和测试履历。")
     common.render_flash()
     common.render_readonly_notice()
 

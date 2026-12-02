@@ -6,7 +6,7 @@ import pytest
 
 from py_server import services
 from py_server import db, engine as eg, master_seed, seed
-from py_server.repositories.base import Conn, with_conn, with_product_flow_conn
+from py_server.repositories.base import Conn, with_conn, with_conn
 from py_server.repositories import master_data_repo
 from py_server.repositories import active_product_repo
 
@@ -18,7 +18,7 @@ def no_tray_product(client, isolated):
         rows = master_data_repo.list_process_step_resources(conn)
         for row in rows:
             if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
-                row["tray_models"] = ""
+                row["tray_models_json"] = "[]"
         master_data_repo.replace_process_step_resources(conn, rows)
     return "P-1001"
 
@@ -77,12 +77,7 @@ def test_legacy_empty_traycode_can_downline(client, no_tray_product):
     )
     assert inbound.status_code == 200, inbound.text
 
-    with with_product_flow_conn() as conn:
-        conn.execute(
-            __import__("sqlalchemy").text(
-                "UPDATE active_products SET traycode='' WHERE barcode='NT-LEGACY-001'"
-            )
-        )
+    # 新版设计统一用 NULL 表示无载具；入站后本就为空，无需额外改写。
 
     downline = client.post(
         "/api/ui/workbench/workpiece-downline",

@@ -9,7 +9,7 @@ from ..domain.interlock.policy import InterlockPolicy, InterlockReason
 from ..domain.trust.verdict import TrustVerdict
 from ..domain.workpiece.model import Workpiece
 from ..repositories import workpiece_checkin_repo
-from ..repositories.base import Conn, with_product_flow_read_conn, with_read_conn
+from ..repositories.base import Conn, with_read_conn, with_read_conn
 
 
 @dataclass(frozen=True)
@@ -63,6 +63,12 @@ def _check_interlock(
 
     wp_row = workpiece_repo.get_workpiece(flow_conn, request.barcode)
     workpiece = Workpiece.from_row(wp_row) if wp_row else None
+    from ..repositories import flow_store
+    last_unlock = flow_store.last_unlock(flow_conn, request.barcode)
+    if workpiece is not None and last_unlock:
+        workpiece.manual_release_at = last_unlock["unlocked_at"]
+        workpiece.unlock_by = last_unlock["operator"]
+        workpiece.unlock_reason = last_unlock["reason"]
     upstreams = tuple(workpiece_checkin_repo.upstream_devices(mes_conn, componentcode, request.station))
     trusted_pass = tuple(
         upstream
@@ -98,8 +104,8 @@ def execute(request: CheckInRequest, *, conn: Conn | None = None) -> CheckInResu
     """执行只读进站资格校验。"""
     if conn is not None:
         return _execute(conn, conn, request)
-    with with_product_flow_read_conn() as flow_conn, with_read_conn() as mes_conn:
-        return _execute(flow_conn, mes_conn, request)
+    with with_read_conn() as conn:
+        return _execute(conn, conn, request)
 
 
 def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckInResult:

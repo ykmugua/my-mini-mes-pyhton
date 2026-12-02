@@ -1,46 +1,39 @@
 {
   "devices": [
     {
-      "device_id": "ICT-01",
-      "name": "ICT站-1",
-      "step_no": "1",
-      "step_name": "ICT_Process",
-      "enable": false
+      "device_id": "TEST-ICT-1",
+      "name": "测试机台ICT-1",
+      "step_no": "L101",
+      "step_name": "ICT",
+      "enable": true
     },
     {
-      "device_id": "FCT-01",
-      "name": "测试站-1",
-      "step_no": "2",
-      "step_name": "FCT_Process",
-      "enable": false
+      "device_id": "TEST-FCT-1",
+      "name": "测试机台FCT-1",
+      "step_no": "L102",
+      "step_name": "FCT",
+      "enable": true
     },
     {
-      "device_id": "FCT-02",
-      "name": "测试站-2",
-      "step_no": "2",
-      "step_name": "FCT_Process",
-      "enable": false
+      "device_id": "TEST-FCT-2",
+      "name": "测试机台FCT-2",
+      "step_no": "L102",
+      "step_name": "FCT",
+      "enable": true
     },
     {
-      "device_id": "FCT-03",
-      "name": "测试站-3",
-      "step_no": "2",
-      "step_name": "FCT_Process",
-      "enable": false
+      "device_id": "TEST-FCT-3",
+      "name": "测试机台FCT-3",
+      "step_no": "L102",
+      "step_name": "FCT",
+      "enable": true
     },
     {
-      "device_id": "FCT-04",
-      "name": "测试站-4",
-      "step_no": "2",
-      "step_name": "FCT_Process",
-      "enable": false
-    },
-    {
-      "device_id": "FCT-05",
-      "name": "测试站-5",
-      "step_no": "2",
-      "step_name": "FCT_Process",
-      "enable": false
+      "device_id": "TEST-FCT-4",
+      "name": "测试机台FCT-4",
+      "step_no": "L102",
+      "step_name": "FCT",
+      "enable": true
     }
   ]
 }

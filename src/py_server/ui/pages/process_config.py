@@ -275,36 +275,58 @@ def render_page() -> None:
             st.subheader(f"工艺详情：{selected}")
             cur_routes = [r for r in routes if r["process_code"] == selected]
 
-            # 3.1 工序路线（删除按钮）
-            st.markdown("**工序路线**")
+            # 3.1 工艺路线：串行工序只维护“有哪些工序”和顺序
+            st.markdown("**工艺路线**")
             route_frame = pd.DataFrame([{
-                "工序号": r["step_no"], "成功下站": r["success_next_step"],
-                "失败下站": r["fail_next_step"], "删除": "删除",
-            } for r in cur_routes], columns=["工序号", "成功下站", "失败下站", "删除"])
-            next_opts = step_nos + ["END", "LOCK"]
+                "顺序号": int(r.get("sequence_no") or 0),
+                "工序": str(r["step_no"]),
+                "删除": "删除",
+            } for r in sorted(cur_routes, key=lambda x: int(x.get("sequence_no") or 0))],
+                columns=["顺序号", "工序", "删除"])
             edited_routes = st.data_editor(
                 route_frame, hide_index=True, num_rows="dynamic", width="stretch",
-                alt="工序路线编辑器", key=f"route_editor_{selected}",
+                alt="工艺路线编辑器", key=f"route_editor_{selected}",
                 column_config={
-                    "工序号": st.column_config.SelectboxColumn("工序号", options=step_nos, required=True),
-                    "成功下站": st.column_config.SelectboxColumn("成功下站", options=next_opts, required=True),
-                    "失败下站": st.column_config.SelectboxColumn("失败下站", options=next_opts, required=True),
+                    "顺序号": st.column_config.NumberColumn(
+                        "顺序号", min_value=1, step=1, required=True, width="small",
+                        help="串行路线按顺序号从小到大执行；下一工序由顺序推导。",
+                    ),
+                    "工序": st.column_config.SelectboxColumn("工序", options=step_nos, required=True),
                     "删除": st.column_config.ButtonColumn(
                         "删除", type="tertiary", on_click=_request_route_delete,
                         key="route_delete_click", width="small",
                     ),
                 },
             )
-            if not read_only and st.button("保存工序路线", key="save_process_routes"):
+            if not read_only and st.button("保存工艺路线", key="save_process_routes"):
                 new_r = [
-                    {"process_code": selected, "step_no": str(row["工序号"]),
-                     "success_next_step": str(row["成功下站"]), "fail_next_step": str(row["失败下站"])}
-                    for _, row in edited_routes.iterrows() if _text(row["工序号"])
+                    {
+                        "process_code": selected,
+                        "sequence_no": int(row["顺序号"] or 0),
+                        "step_no": str(row["工序"]),
+                    }
+                    for _, row in edited_routes.iterrows()
+                    if _text(row["工序"]) and int(row["顺序号"] or 0) > 0
                 ]
-                others = [r for r in routes if r["process_code"] != selected]
-                _save("process_routes", others + new_r)
-                st.toast("工序路线已保存")
-                st.rerun()
+                seen_steps: set[str] = set()
+                seen_seq: set[int] = set()
+                route_error = ""
+                for row in new_r:
+                    if row["step_no"] in seen_steps:
+                        route_error = "同一工艺中工序不能重复"
+                        break
+                    if row["sequence_no"] in seen_seq:
+                        route_error = "同一工艺中顺序号不能重复"
+                        break
+                    seen_steps.add(row["step_no"])
+                    seen_seq.add(row["sequence_no"])
+                if route_error:
+                    st.error(route_error)
+                else:
+                    others = [r for r in routes if r["process_code"] != selected]
+                    _save("process_routes", others + new_r)
+                    st.toast("工艺路线已保存")
+                    st.rerun()
 
             # 3.2 工序资源（删除按钮）
             st.markdown("**工序资源**")
@@ -403,7 +425,7 @@ def _confirm_delete_route(target: dict[str, Any]) -> None:
     code = target["process_code"]
     step = target["step_no"]
     st.write(f"确定删除工艺 **{code}** 中工序 **{step}** 的路线配置吗？")
-    st.caption("删除后该工序的成功/失败下站配置将被移除。")
+    st.caption("删除后该工序将从串行工艺路线中移除，后续工序顺序由顺序号重新确定。")
     with st.container(horizontal=True, horizontal_alignment="left"):
         if st.button("取消", key="cancel_delete_route"):
             _clear_pending_route_delete()

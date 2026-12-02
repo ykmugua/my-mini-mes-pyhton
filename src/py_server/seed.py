@@ -22,8 +22,8 @@ from . import config, db, master_seed, services
 from .repositories import dashboard_repo
 from .repositories.base import (
     with_conn,
-    with_product_flow_conn,
-    with_report_conn,
+    with_conn,
+    with_conn,
 )
 from . import engine
 
@@ -63,27 +63,38 @@ def _clear_all() -> None:
     from sqlalchemy import delete
 
     from . import engine
-    from .repositories.base import (
-        with_conn,
-        with_product_flow_conn,
-        with_report_conn,
-    )
+    from .repositories.base import with_conn
 
     with with_conn() as conn:
         for table in (
-            engine.program_bindings,
-            engine.program_pull_logs,
-            engine.program_status_logs,
+            engine.test_record_details,
+            engine.test_records,
+            engine.flow_product_lock_logs,
+            engine.flow_product_route_logs,
+            engine.flow_active_products,
+            engine.flow_product_overview,
+            engine.flow_workpieces,
+            engine.device_heartbeats,
+            engine.variable_logs,
             engine.variables,
+            engine.program_status_logs,
+            engine.program_pull_logs,
+            engine.program_bindings,
             engine.upstream_devices,
+            engine.process_step_resources,
+            engine.process_routes,
+            engine.program_versions,
+            engine.programs,
+            engine.devices,
+            engine.trays,
+            engine.needle_beds,
+            engine.stations,
+            engine.steps,
+            engine.processes,
+            engine.products,
         ):
             conn.execute(delete(table))
-    with with_product_flow_conn() as conn:
-        for table in (engine.workpieces, engine.unlock_logs, engine.active_products):
-            conn.execute(delete(table))
-    with with_report_conn() as conn:
-        for table in (engine.test_records, engine.test_record_details):
-            conn.execute(delete(table))
+        return
 
 
 def _write_program_file(device: str, product: str, version: str) -> tuple[str, str]:
@@ -111,8 +122,8 @@ def seed_test_reports() -> None:
 
     from . import config
     from sqlalchemy import text
-    from .repositories import product_flow_store, report_repo, report_route
-    from .repositories.base import with_report_conn
+    from .repositories import flow_store, report_repo
+    from .repositories.base import with_conn
 
     template_path = config.PROJECT_ROOT / "docs" / "MesFormat" / "mesUploadTestDataFormat.json"
     try:
@@ -185,14 +196,21 @@ def seed_test_reports() -> None:
                 "result", "testlongtime", "isfinalreport"
             )}
             report["step_no"] = step_code
+            report["process_code"] = "PROC-001"
             report["request_id"] = f"demo{seq:032d}"
             report["created_at"] = t.astimezone(timezone.utc).isoformat(timespec="seconds")
             reports.append((report, details))
 
     from .repositories import report_details_store, workpiece_repo
 
-    product_flow_store.reset_all()
-    with with_report_conn() as conn:
+    flow_store.reset_all()
+    # 新版外键要求测试报告关联的工件档案先存在。
+    with with_conn() as conn:
+        for report, _details in reports:
+            flow_store.get_or_create_workpiece(
+                conn, report["barcode"], report["componentcode"], ""
+            )
+    with with_conn() as conn:
         for report, details in reports:
             record = dict(report)
             record["traycode"] = str(report.get("traycode") or "/")
@@ -207,36 +225,43 @@ def seed_test_reports() -> None:
 
     for report, _details in reports:
         # 产品流转库：每个产品三次流转
-        product_flow_store.upsert_flow(
-            barcode=report["barcode"], componentcode=report["componentcode"],
-            traycode=report["traycode"],
-            board_status=("normal" if report["result"] == "PASS" else "lock")
-                if report["isfinalreport"] == "true" else "normal",
-            step_no=str(report["step_no"]),
-            next_step=(
+        with with_conn() as conn:
+            from .repositories import flow_store
+            wp = flow_store.get_or_create_workpiece(conn, report["barcode"], report["componentcode"], report["created_at"])
+            flow_store.set_workpiece_status(
+                conn, report["barcode"],
+                status=report["result"],
+                locked=False,
+                now=report["created_at"],
+            )
+            next_step = (
                 str(int(report["step_no"]) + 1)
                 if int(report["step_no"]) < len(STEP_STATIONS)
-                else "END"
-            ),
-            device=report["station"],
-            note=("test pass" if report["result"] == "PASS" else "test fail"),
-            changed_at=report["created_at"],
-        )
-        with with_product_flow_conn() as conn:
-            # 同步工件主表
-            workpiece_repo.insert_workpiece_ignore(
-                conn, workpiece=report["barcode"], product="P-1001", now=report["created_at"]
+                else None
             )
-            conn.execute(
-                engine.workpieces.update()
-                .where(engine.workpieces.c.workpiece == report["barcode"])
-                .values(
-                    product="P-1001",
-                    current_device=report["station"],
-                    status="FAIL" if report["result"] == "FAIL" else "PASS",
-                    updated_at=report["created_at"],
+            is_final = str(report.get("isfinalreport")).lower() == "true"
+            flow_store.get_or_create_overview(
+                conn,
+                barcode=report["barcode"],
+                process_code="PROC-001",
+                flow_status=(
+                    "COMPLETED" if is_final and report["result"] == "PASS" else "IN_PROCESS"
+                ),
+                current_step=str(report["step_no"]),
+                next_step=next_step,
+                now=report["created_at"],
+            )
+            if str(report["step_no"]) == "1":
+                flow_store.append_route_log(
+                    conn,
+                    barcode=report["barcode"],
+                    event_type="INBOUND",
+                    to_step="1",
+                    flow_status_after="IN_PROCESS",
+                    device_id="手动入站",
+                    note="演示数据入站",
+                    occurred_at=report["created_at"],
                 )
-            )
 
 
 def seed(reset: bool = False, with_demo: bool = False) -> None:
@@ -260,6 +285,8 @@ def seed(reset: bool = False, with_demo: bool = False) -> None:
         url, sha = _write_program_file(device, product, version)
         bindings[(device, product)] = {
             "device_id": device,
+            "product_model": product,
+            "program_id": product,
             "product": product,
             "program_version": version,
             "download_url": url,

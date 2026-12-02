@@ -342,12 +342,12 @@ def report_query(
 def latest_report_traycodes() -> dict[str, str]:
     """按条码返回最近一次测试上报的托盘码。"""
     rows = _request("GET", "/api/ui/product/report-traycodes")
-    return {str(row.get("barcode") or ""): str(row.get("traycode") or "") for row in rows}
+    return {str(row.get("barcode") or ""): str(row.get("tray_code") or "") for row in rows}
 
 
-def report_details(table: str, step_no: str | None = None) -> list[dict]:
-    """上报details。"""
-    params = {"table": table}
+def report_details(record_id: str | int, step_no: str | None = None) -> list[dict]:
+    """按 test_records 主键读取测试明细。"""
+    params = {"record_id": record_id}
     if step_no:
         params["step_no"] = step_no
     return _request("GET", "/api/ui/product/report-details", params=params)
@@ -355,11 +355,11 @@ def report_details(table: str, step_no: str | None = None) -> list[dict]:
 
 def product_flow_overview(
     barcode: str | None = None,
-    componentcode: str | None = None,
-    traycode: str | None = None,
+    product_model: str | None = None,
+    tray_code: str | None = None,
     tray_slot: str | None = None,
-    device: str | None = None,
-    board_status: str | None = None,
+    last_test_device_id: str | None = None,
+    flow_status: str | None = None,
     current_step: str | None = None,
     process_code: str | None = None,
 ) -> list[dict]:
@@ -367,16 +367,16 @@ def product_flow_overview(
     params = {}
     if barcode:
         params["barcode"] = barcode
-    if componentcode:
-        params["componentcode"] = componentcode
-    if traycode:
-        params["traycode"] = traycode
+    if product_model:
+        params["product_model"] = product_model
+    if tray_code:
+        params["tray_code"] = tray_code
     if tray_slot:
         params["tray_slot"] = tray_slot
-    if device:
-        params["device"] = device
-    if board_status:
-        params["board_status"] = board_status
+    if last_test_device_id:
+        params["last_test_device_id"] = last_test_device_id
+    if flow_status:
+        params["flow_status"] = flow_status
     if current_step:
         params["current_step"] = current_step
     if process_code:

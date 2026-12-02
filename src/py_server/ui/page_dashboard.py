@@ -1,4 +1,4 @@
-"""页面：产线测试工站监控（设备状态读取汇总表，测试数据统一读取 TestReport.db）。"""
+"""页面：产线测试工站监控（设备状态读取汇总表，测试数据统一读取 test_records）。"""
 
 from __future__ import annotations
 
@@ -652,7 +652,7 @@ def _stats_for_range(
 
 
 def _device_stats(device_id: str, applied) -> dict:
-    """卡片测试数据统一来自 TestReport.db 的 report_index；时间区间为空时统计当天。"""
+    """卡片测试数据统一来自统一库 test_records；时间区间为空时统计当天。"""
     keys = ("total", "first_pass", "retest_pass", "fail")
     start, end = applied
     if end is None:

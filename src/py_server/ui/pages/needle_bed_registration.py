@@ -10,7 +10,6 @@ import streamlit as st
 from . import _common as master
 from . import registry_helpers as helpers
 from .constants import (
-    BLANK_TEMPLATE,
     CREATE_NEEDLE_BED_BUTTON,
     CREATE_NEEDLE_BED_SECTION,
     ENABLED_OPTIONS,
@@ -18,7 +17,7 @@ from .constants import (
     SAVE_NEEDLE_BED_BUTTON,
 )
 
-COLUMNS = ["针床码", "针床名称", "针床编号", "针床型号", "启用", "备注"]
+COLUMNS = ["针床码", "针床名称", "识别编号", "针床型号", "测试单元", "启用", "备注"]
 DELETE_CLICK_KEY = "needle_bed_delete_click"
 PENDING_DELETE_KEY = "pending_needle_bed_delete"
 
@@ -34,8 +33,9 @@ def _frame(rows: list[dict[str, Any]], *, include_delete: bool) -> pd.DataFrame:
         {
             "针床码": row.get("needle_bed_code", ""),
             "针床名称": row.get("needle_bed_name", ""),
-            "针床编号": row.get("needle_bed_number", ""),
+            "识别编号": row.get("needle_bed_number", ""),
             "针床型号": row.get("needle_bed_model", ""),
+            "测试单元": int(row.get("unit_count", 1) or 1),
             "启用": bool(row.get("enabled", True)),
             "备注": row.get("remark", ""),
         }
@@ -54,8 +54,12 @@ def _config(*, include_delete: bool) -> dict[str, Any]:
     config: dict[str, Any] = {
         "针床码": st.column_config.TextColumn("针床码", required=True, width="medium"),
         "针床名称": st.column_config.TextColumn("针床名称", required=True, width="medium"),
-        "针床编号": st.column_config.TextColumn("针床编号", width="medium"),
+        "识别编号": st.column_config.TextColumn("识别编号", width="medium"),
         "针床型号": st.column_config.TextColumn("针床型号", width="medium"),
+        "测试单元": st.column_config.NumberColumn(
+            "测试单元", min_value=1, step=1, width="small",
+            help="针床包含的测试单元数量；每个单元对应一个可独立测试的工位。",
+        ),
         "启用": helpers.enabled_column(),
         "备注": st.column_config.TextColumn("备注", width="large"),
     }
@@ -74,10 +78,15 @@ def _validate(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]] | None, 
     for row in rows:
         code = _text(row.get("针床码"))
         name = _text(row.get("针床名称"))
-        number = _text(row.get("针床编号"))
+        number = _text(row.get("识别编号"))
         model = _text(row.get("针床型号"))
+        raw_unit_count = row.get("测试单元", 1)
+        try:
+            unit_count = max(1, int(raw_unit_count))
+        except (TypeError, ValueError):
+            return None, "测试单元必须是大于 0 的整数"
         remark = _text(row.get("备注"))
-        if not any((code, name, number, model, remark)):
+        if not any((code, name, number, model, raw_unit_count, remark)):
             continue
         if not code or not name:
             return None, "针床码和针床名称不能为空"
@@ -89,6 +98,7 @@ def _validate(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]] | None, 
             "needle_bed_name": name,
             "needle_bed_number": number,
             "needle_bed_model": model,
+            "unit_count": unit_count,
             "enabled": helpers.enabled_from_cell(row.get("启用")),
             "remark": remark,
         })
@@ -134,40 +144,43 @@ def render_page() -> None:
         else:
             with st.expander(CREATE_NEEDLE_BED_SECTION, expanded=False):
                 with st.form("needle_bed_create_form", clear_on_submit=False, border=False):
-                    # 第一行：针床码 + 针床名称 + 从原有模板中新建 + 针床型号 + 针床编号
-                    code_col, name_col, number_col, template_col, model_col = st.columns([1, 1, 1, 1, 1])
+                    # 第一行：针床码 + 针床名称 + 识别编号 + 针床型号
+                    code_col, name_col, number_col, model_col = st.columns(4)
                     code = code_col.text_input("针床码", key="new_needle_bed_code", placeholder="例如 NB-001")
                     name = name_col.text_input("针床名称", key="new_needle_bed_name", placeholder="例如 01号针床")
-                    source = template_col.selectbox(
-                        "从原有模板中新建",
-                        options=[BLANK_TEMPLATE, *[str(r["needle_bed_code"]) for r in rows]],
-                        key="new_needle_bed_template",
-                    )
+                    number = number_col.text_input("识别编号", key="new_needle_bed_number", placeholder="例如 NB-NO-001")
                     model = model_col.text_input("针床型号", key="new_needle_bed_model", placeholder="例如 NB-MODEL-A")
-                    number = number_col.text_input("针床编号", key="new_needle_bed_number", placeholder="例如 NB-NO-001")
-                    # 第二行：备注 + 启用
-                    remark_col, enabled_col = st.columns([3, 1])
-                    remark = remark_col.text_input("备注", key="new_needle_bed_remark", placeholder="可选，用于填写现场说明")
-                    enabled_text = enabled_col.selectbox("启用", options=list(ENABLED_OPTIONS), key="new_needle_bed_enabled")
+                    # 第二行：测试单元 + 启用 + 备注 + 空白占位
+                    unit_col, enabled_col, remark_col, _ = st.columns([1, 1, 2, 1])
+                    unit_count = unit_col.number_input(
+                        "测试单元",
+                        min_value=1,
+                        step=1,
+                        value=1,
+                        key="new_needle_bed_unit_count",
+                        help="针床包含的测试单元数量；每个单元对应一个可独立测试的工位。",
+                    )
+                    enabled_text = enabled_col.selectbox(
+                        "启用", options=list(ENABLED_OPTIONS), key="new_needle_bed_enabled"
+                    )
+                    remark = remark_col.text_input(
+                        "备注", key="new_needle_bed_remark", placeholder="可选，用于填写现场说明"
+                    )
                     # 第三行：添加按钮
                     submitted = st.form_submit_button(CREATE_NEEDLE_BED_BUTTON)
 
                 if submitted:
-                    if source != BLANK_TEMPLATE:
-                        template = next(r for r in rows if str(r["needle_bed_code"]) == source)
-                        template_values = _frame([template], include_delete=False).to_dict("records")[0]
-                    else:
-                        template_values = None
                     filled = helpers.fill_missing_text_values({
                         "针床码": code.strip(),
                         "针床名称": name.strip(),
-                        "针床编号": number.strip(),
+                        "识别编号": number.strip(),
                         "针床型号": model.strip(),
+                        "测试单元": int(unit_count),
                         "启用": helpers.enabled_from_text(enabled_text),
                         "备注": remark.strip(),
-                    }, template_values)
+                    }, None)
                     proposed = _frame(rows, include_delete=False).to_dict("records") + [filled]
-                    message = f"已从模板 {source} 新建针床" if template_values else "针床已添加"
+                    message = "针床已添加"
                     validated, error = _validate(proposed)
                     if error:
                         st.error(error)
