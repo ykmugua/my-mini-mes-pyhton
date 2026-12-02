@@ -799,3 +799,13 @@
 2026-12-01 TestRecord.StepNo 已去除：代码表定义、写入参数、查询过滤、ADR 均不再使用 StepNo。已有生产库通过 init_schema 自动执行 ALTER TABLE DROP COLUMN，现有数据保留；当前 TestRecord 列为 Id/TestNo/Barcode/ComponentCode/Station/FixtureCode/TrayCode/ProgramName/ProgramVersion/TestExecuteTime/TestLongTime/Result/IsFinalReport/FailCount/FailTestSteps/CreateTime。测试工序筛选如需使用，由查询层从 TestRecordDetail.TestStep 推导。全量测试 140 passed，8000/8501 重启正常。
 
 2026-12-01 TestReport.db 最终收敛为两张表：TestRecord 与 TestRecordDetail。旧 test_results、station_summary、station_fail_detail 已从表定义、启动迁移和写入链路移除，并在 init_schema 中删除。看板统计改为实时从 TestRecord/TestRecordDetail 聚合；设备卡片由最新 TestRecord 推导；前道可信 PASS 改为按测试记录查询；测试开始状态用进程内 runtime_state 承载，不落测试库。全量测试 140 passed，生产库当前表仅 TestRecord/TestRecordDetail。
+
+- 新版数据库设计（`docs/MES数据库总设计_针床简化版_字段说明完善.xlsx`）已落地为单一 SQLite 库 `data/mes.db`，25 张表：MES 18、Flow 5、Test 2；不做旧库/旧表兼容。
+
+- Flow 新语义：`flow_workpieces` 管质量状态和锁定，`flow_active_products` 管当前在制，`flow_product_overview` 管当前流转快照，`flow_product_route_logs` / `flow_product_lock_logs` 只追加历史。FAIL 保留当前工序位置；人工解锁写 lock log；联锁从最近 UNLOCK 审计事件读取人工放行；工艺完成不等于物理下线，测试终态不自动释放载具。
+
+- 程序/程序版本删除语义确定：被程序绑定、拉取日志、测试报告或工序资源引用时不能物理删除，改为 enabled=0 停用；未被引用时按外键顺序物理删除；测试报告历史永不删除。
+
+- 术语确认：用户所说“新数据库格式”按统一库 25 表理解；UI 仍用中文业务标签，后端字段用 snake_case 新字段；空库只显示空状态，不写入默认主数据。
+
+- 工艺路线设计决策：串行工序只维护有哪些工序及其顺序；成功/失败下站字段不再保留。该决策已在代码、UI、服务层同步。

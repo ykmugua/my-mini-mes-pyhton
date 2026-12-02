@@ -33,3 +33,21 @@ TestReport.db 新表字段使用用户指定大小写（Id/TestNo/...），查�
 GET /api/ui/product/report-query 仍接受 step_no 参数，但 TestRecord 不再存储 StepNo；筛选由查询层从明细 TestStep（如 S1_01）推导。
 
 POST /api/device/test-start 的状态不再写入数据库，仅在当前 FastAPI 进程内记录，并影响 /api/ui/stations/{device}/status 显示；服务重启后该状态清空。
+
+- 旧别名 `with_product_flow_conn` / `with_report_conn` / `get_details_engine` / `get_product_flow_engine` / `get_report_engine` 已从生产代码移除，统一使用 `with_conn` / `with_read_conn` / `get_engine`。
+
+- UI 适配新版统一库：测试报告查询/详情与履历统一改用 test_records 新字段（id/barcode/component_code/station_code/fixture_code/tray_code/program_name/program_version/test_execute_time/test_long_time/result/is_final_report/fail_count/fail_test_steps），明细改用 test_record_details 的 snake_case 字段；report-filter-options 不再返回 db_name / 默认库，改为 source_table 与新筛选键。
+
+- 工艺路线收敛为串行有序工序：API `/api/ui/master` 的 process_routes 仅返回 id/process_code/sequence_no/step_no/created_at，不再返回 success_next_step/fail_next_step；UI 工艺详情改为“顺序号 + 工序”，下一工序由 sequence_no 顺序推导。
+
+- 设备状态接口说明：`/api/device/test-start` 只更新进程内测试中状态；看板状态优先级为 禁用 > 离线 > 测试中 > PASS/FAIL > 空闲，因此心跳超时会覆盖测试中。已将 `record_test_start` 改为顺带刷新 heartbeat，调用 test-start 即使未单独 heartbeat 也立即在线并测试中。
+
+- 修复测试报告明细读取 422：接口 `/api/ui/product/report-details` 参数由旧 `table: str(min_length=3)` 改为 `record_id: int(ge=1)`，UI client 同步传 `record_id`；避免 test_records.id=1 被长度校验拦截。全量 pytest 139 passed；8000/8501 已重启。
+
+- 产品查询适配新版表：工件流转查询列表改为 flow_product_overview 新字段展示（barcode/product_model/process_code/flow_status/current_step/next_step/tray_code/tray_slot/last_test_result/last_test_device_id/last_test_at/last_event_type/last_event_note/updated_at），隐藏 id/workpiece_id；筛选条件改为 barcode/product_model/process_code/tray_code/tray_slot/flow_status/current_step/last_test_device_id。测试报告筛选与列表沿用 test_records 新字段。
+
+- 产品查询明细适配完成：flow-details 仅返回 flow_product_route_logs 新字段；report-index/report-query 返回 test_records 正式字段并额外带 record_id 供详情接口调用，不在 UI 表格显示；report-details 仅返回 test_record_details 正式字段。
+
+- flow_product_overview 快照来源按新版 Excel 修订：last_test_result/last_test_device_id/last_test_at 取该工件最新 test_records（按 create_time + id 排序），last_event_type/last_event_note 取最新 flow_product_route_logs（按 occurred_at + id 排序）。测试报告上传后与写入流转事件后均刷新快照；不改表结构、不重建现有数据。
+
+step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在制 current_step，其次 flow_product_overview.current_step，再按产品默认工艺第一道工序；入站事件 from_step=START，to_step=首工序；测试成功 to_step=下一工序或 END，测试失败 to_step=LOCK，from_step=当前工序。START/END/LOCK 作为内置流转工序自动写入 steps（enabled=0、remark=内置流转标记，不显示），并从 list_steps 中过滤。历史数据不回填。

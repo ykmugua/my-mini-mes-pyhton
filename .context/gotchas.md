@@ -303,3 +303,27 @@ SQLite 同库事务组合不要在已开启写事务时再打开第二条连接�
 SQLite 结构重建注意：CREATE TABLE IF NOT EXISTS 不会修复已有表的旧列；列顺序/字段变化需显式 PRAGMA table_info 检测、DROP/CREATE 并回填。SQLite 不允许 DROP sqlite_sequence，使用 DELETE FROM sqlite_sequence。
 
 Streamlit st.dataframe 的 selection 状态是只读的，列表筛选变短后旧索引可能越界。修复方式不是重置 widget key，而是在用索引取行前做 isinstance(int) 与 0 <= idx < len(current_rows) 校验。工位操作台在制产品与产品查询总览已统一处理；新增回归测试覆盖筛选后旧选择索引。全量测试 140 passed。
+
+- 统一库启用外键后，写入顺序必须遵守：products/processes/steps/stations/devices/trays 等主数据先于 flow_workpieces/test_records；测试报告主表写入前需确保工件档案存在。
+
+- `grill-with-docs`：本次按用户确认的“不做旧兼容、全部按新版 Excel”落地，新增 ADR `docs/adr/0003-single-unified-database.md`；GLOSSARY 更新了载具占用、工件释放、载具缺失值定义。
+
+- 重建演示数据后校验：products 15、processes 2、process_routes 2、flow_workpieces 35、flow_product_overview 10、flow_product_route_logs 10、test_records 30、test_record_details 300；当前在制 0，避免演示数据占用常用载具。全量 pytest 139 passed；8000/8501 已启动并通过健康检查。
+
+- 程序删除报错根因：新版外键下 programs <- program_versions/process_step_resources，program_versions <- bindings/pull_logs/test_records；旧逻辑直接 DELETE programs 且版本接口按程序 id 删除，会触发 FOREIGN KEY constraint failed 或误删程序全部版本。
+
+- 根目录残留 `progdebug_9v3agk3s` 已移动到 `.pytest_tmp/progdebug_9v3agk3s`；`.gitignore` 增加 `progdebug_*/` 与 `mesdebug_*/` 防止未来污染项目根目录。
+
+- 发现 AppTest/页面烟雾验证可能写主库并残留 steps/trays/devices；已备份 `data/backup_before_clear_20261202_115328` 后清空，重启服务并确认 NON_EMPTY=[]。未来跑 AppTest 应设置 MES_DATA_DIR/MES_DB_PATH 到 `.pytest_tmp`。
+
+- 数据事故：误将用户在 mes.db 中刚写入的 steps/devices/trays 当成 AppTest 残留清空；发现后从 `data/backup_before_clear_20261202_115328/mes.db` 合并恢复，保留当前针床 FCT-101-1。合并前备份在 `data/backup_before_merge_20261202_130258`。
+
+- heartbeat 后仍显示离线的真正根因：无 station_summary 时 summary 为 None，状态计算拿不到 device_id，导致心跳查询用了空设备号。修复 `services.device_status`：始终把 device_id 注入 summary。重启后实测 heartbeat -> status 返回“空闲”，不再离线；test-start 后仍为“测试中”。
+
+SQLite 表重建迁移时，若表被其他表外键引用，ALTER TABLE RENAME 后引用会指向旧表名；必须同时重建子表（如 test_record_details）并恢复外键，最后 PRAGMA foreign_key_check 校验。
+
+上传测试报告失败根因：迁移 test_records 时 SQLite 把 flow_product_route_logs.test_record_id 外键改成 test_records_old，旧表删除后 insert 报 no such table: main.test_records_old。备份 data/backup_before_route_log_fk_fix_20261202_163753 后重建 flow_product_route_logs，外键恢复为 test_records(id)，保留3条历史，fkcheck=[]，重传成功。
+
+工件解锁 500 根因：重建 flow_product_route_logs 后，flow_product_lock_logs.route_log_id 外键仍指向 flow_product_route_logs_old。备份 data/backup_before_lock_log_fk_fix_20261202_165453 后重建 flow_product_lock_logs，外键改回 flow_product_route_logs(id)，fkcheck=[]。实测 POST /api/ui/unlock 返回 200。
+
+SQLite 表迁移经验补充：凡被其他表外键引用的父表重建（test_records、flow_product_route_logs），必须同步检查并重建所有直接子表外键（test_record_details、flow_product_route_logs、flow_product_lock_logs），否则运行时报 no such table: main.<old>。

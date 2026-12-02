@@ -1,9 +1,3 @@
-# 项目上下文索引
-
-> 最后同步: 2026-11-30 09:38:00 | 设备: TEST | Agent: unknown
-
-## 详细主题
-- [task_progress.md](./task_progress.md) — 39 lines
-- [gotchas.md](./gotchas.md) — 305 lines
-- [architecture.md](./architecture.md) — 801 lines
-- [api_notes.md](./api_notes.md) — 35 lines
+- 统一库新版 25 表适配完成；product_route_log / test_records / test_record_details 字段语义和快照来源已同步。
+- 修复 heartbeat/status、test-start、test-results 上传、工件解锁外键残留等问题；日志目录迁至项目 logs/。
+- 全量 pytest 139 passed；生产库已按新版字段迁移并重启服务。

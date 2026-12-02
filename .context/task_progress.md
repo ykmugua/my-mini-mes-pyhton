@@ -1,39 +1,42 @@
-- 当前阶段：FastAPI 路由按调用方分组、当前在制表 active_products 接入、产品流转历史与当前态分离、托盘解绑语义、看板时间/数据源规则、文档整理与 onboarding。
-- 路由分组：routers/device 为设备接口，routers/ui 为 UI 接口，routers/common 为双方共用；旧 routers/*.py 仅 re-export；URL 保持不变。
-- active_products 维护当前在制产品；ProductFlow.db 的 product_overview 与 F_<barcode>_<hash> 作为当前总览/历史体系保留；解绑写历史、清当前在制、不清测试数据。
-- V1.3 上报 x-device-sn 是设备号，必须等于请求体 station，不是 barcode。
-- 看板卡片测试数据固定来自 TestReport.db report_index_<step>；时间为空默认当日 00:00 至现在；设置范围后按范围筛选；无 station_summary 记录也渲染统计。
-- 新增文档 docs/PROJECT_ONBOARDING.md，README 已链接。
-- 全量测试最近一次：109 passed。
+- 当前阶段：按新版 Excel 统一数据库设计完成；`pytest -q` 为 139 passed。
+- 单一库 25 表替代旧三库；README/GLOSSARY/ADR 已同步；生产库尚未重建，服务尚未重启。
 
-- 产品进站校验接口验收新增 `tests/test_workpiece_check_in.py`，覆盖成功只读、产品不存在、锁定、FAIL、工序不匹配、治具/托盘型号不匹配、工序资源缺失、参数错误。当前全量测试 133 passed。
+- 收尾：统一 25 表改造后全量 `pytest -q` 为 139 passed；已移除 `api/routers/device/test_result.py` 的 traceback 调试输出，并清理根目录 `mesdebug_*` 临时调试产物。
 
-- 收尾完成：`products` 两列、`devices.step_no` 已从代码/种子/当前数据库移除，缺失表自动补建；全量测试 134 passed。
+- 物理数据库已按新版 Excel 重建：`data/mes.db` 包含 25 张表；旧活动库 `ProductFlow.db` / `TestReport.db` 及 `-wal/-shm` 已删除，`data/mes.db.bak-before-settings-cleanup` 已按用户确认删除；当前活动库先备份到 `data/backup_before_unified_25_20261202_103314`。
 
-- `products` 旧字段已删除、`devices.step_no` 已删除，当前 `data/mes.db` 表结构已重建且缺失表已自动补建。全量测试 135 passed；历史在制记录 `345` 的 `next_step` 已从 2 修正为 END。
+- UI 程序注册页删除按钮文案改为“停用程序/停用版本”；历史版本删除 API 改为按 version_id 操作，返回 disabled/deleted 状态。全量 pytest 139 passed。
 
-- 回归测试新增“失败终态下线后解锁不重新出现在在制产品”；全量测试 136 passed。
+- 已按用户要求清空统一库数据：停 8000/8501，备份 `data/backup_before_clear_20261202_104940`，按外键依赖倒序清空 25 张表并重置 sqlite_sequence，重启服务；校验 TABLE_COUNT=25、NON_EMPTY=[]。
 
-- 解锁页支持选择锁定产品和解锁后工序；提供“执行解锁”和“解锁并重新入站”。普通解锁不会重新插入 active_products；重新入站复用手动入站接口。全量测试 136 passed。
+- 空库适配：UI 不再隐式生成默认工序；测试报告无数据直接显示空状态。清理残留 steps=1 后所有 25 表为 0。全量 pytest 139 passed；AppTest 验证 product_query/workbench/dashboard/program 均无异常；8000/8501 已重启，NON_EMPTY=[]。
 
-- GLOSSARY 新增“已锁定工件”，避免使用“锁定产品/被锁定的产品”。全量测试 136 passed。
+- 针床注册新增表单改为两行四列：第一行针床码/针床名称/识别编号/针床型号；第二行测试单元/启用/备注/占位。测试单元带原生 help 气泡；列表与校验同步支持 unit_count。全量 pytest 139 passed。
 
-- 更新测试后全量 136 passed，覆盖产品/载具结束当前在制后 ProductFlow 总览与 F_* 仍可查询。
+- 合并恢复结果：steps=2、devices=5、trays=2、needle_beds=1，foreign_key_check=[]；8000/8501 已重启。
 
-- GLOSSARY 新增“载具占用”：载具在 `active_products` 中有在制工件或占用仓位时为准；整盘无在制记录才空闲。回归测试 137 passed。
+- 工艺路线串行化改造完成，全量 pytest 139 passed；当前业务数据保持 steps=2/devices=5/trays=2/needle_beds=1。
 
-- 回归测试更新：入站成功后载具输入框应为空，重扫同载具可重新启用条码输入。全量 137 passed。
+- test-start 自动补心跳修复完成：`tests/test_device_status.py` 5 passed；8000/8501 已重启；实测只调用 test-start 后 `/api/ui/stations/TEST-ICT-1/status` 返回测试中。
 
-- 当前 ProductFlowV2 迁移结果：overview 16、route 94、lock 29；全量 137 passed。
+- heartbeat/status 修复验证：`tests/test_device_status.py` 5 passed；HTTP 实测 TEST-ICT-1 heartbeat 后 status=空闲；服务已重启。
 
-完成三库拆分与生产库迁移：备份目录 `data/backup_pre_final_split_20261130/`；`mes.db` 已移除流转/测试分组表；`ProductFlow.db` 现有 active 2、workpieces 3、unlock_logs 1、overview 16、route 94、lock 29；`TestReport.db` 现有 test_reports 3、test_results 3、station_summary 2。删除 `ProductFlowV2.db` 后 8000/8501 已重启；新增分库回归测试，全量 139 passed。
+- 为避免其他页面回归，flow_store.list_overview 同时输出新字段和兼容别名；产品查询 UI 使用新字段，API 同时接受新旧筛选参数但推荐新参数。全量 pytest 139 passed；8000/8501 已重启。
 
-完成 F_* 兼容清理：生产库 F_* 表 0 张，flow_table 列 0 个，product_route_log 103 条，product_lock_log 31 条，product_overview 16 条；全量测试 139 passed。
+- 产品查询明细 UI 完成：工件流转明细、测试履历、测试报告查询的选中报告与测试明细均按新版表字段展示；隐藏内部 id/workpiece_id/record_id。全量 pytest 139 passed；8000/8501 已重启。
 
-完成多载荷单件释放修复，全量测试 140 passed，8000/8501 已重启。
+测试报告字段调整完成：UI 不显示 test_no；上传时 component_code 取 componentcode，process_code 优先取当前在制工艺，否则取产品默认工艺；test_long_time/is_final_report 改为 TEXT 并保存上报原文；Excel 设计文档同步；fail_test_steps 在报告查询/履历详情显示；生产库已备份到 data/backup_before_test_fields_text_20261202_160034 并迁移旧数据（6->00:00:06.000，1->true）。
 
-完成 TestRecord/TestRecordDetail 存储重构，旧测试报告分表已清除，全量测试 140 passed。
+test_record_details.test_result 已改为 TEXT(true/false)：engine、写入、查询、看板失败统计、Excel 设计表同步；生产库备份 data/backup_before_detail_test_result_text_20261202_160550 后将 1/0 迁移为 true/false，重建表并校验外键。全量 pytest 139 passed；8000/8501 已重启。
 
-完成 TestRecord.StepNo 去除，生产库已自动删列并保留数据，全量测试 140 passed。
+- 快照来源修订落地：全量 pytest 139 passed；8000/8501 已重启。
 
-完成 TestReport.db 两表收敛：生产库表仅 TestRecord/TestRecordDetail，全量测试 140 passed，8000/8501 已重启。旧表备份在 data/backup_before_two_tables_20261201/。
+上传失败日志定位：在 device/test_result.py 异常分支增加 logging.exception 写入 api.err.log；生产问题因此定位到外键残留。8000/8501 已重启，原报告重传返回 200。
+
+服务日志目录已改为项目内 logs/：scripts/start_all.ps1 的 logDir 从 $env:TEMP/mini-mes-service-logs 改为项目根目录 logs；.gitignore 已有 logs/ 规则；服务已重启并确认日志写入项目目录且 git check-ignore 生效。
+
+step_no/流转端点补全落地：全量 pytest 139 passed；8000/8501 已重启，日志在项目 logs/。
+
+解锁接口修复验证：8000/8501 已重启，/api/ui/workpieces/locked 可读取锁定工件，/api/ui/unlock 实测返回 200。
+
+docs/MES数据库总设计_针床简化版_快照来源修订.xlsx 已同步：flow_product_overview 来源说明、test_long_time/is_final_report/test_result TEXT 修订；补充 flow_product_route_logs.from_step/to_step 的 START/END/LOCK 内置端点语义，以及 test_records.step_no 自动补全来源说明。
