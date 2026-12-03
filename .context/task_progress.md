@@ -40,3 +40,7 @@ step_no/流转端点补全落地：全量 pytest 139 passed；8000/8501 已重�
 解锁接口修复验证：8000/8501 已重启，/api/ui/workpieces/locked 可读取锁定工件，/api/ui/unlock 实测返回 200。
 
 docs/MES数据库总设计_针床简化版_快照来源修订.xlsx 已同步：flow_product_overview 来源说明、test_long_time/is_final_report/test_result TEXT 修订；补充 flow_product_route_logs.from_step/to_step 的 START/END/LOCK 内置端点语义，以及 test_records.step_no 自动补全来源说明。
+
+- Excel 最终修正版更新：恢复程序主数据与可信链（programs/program_versions/program_bindings/program_pull_logs/program_status_logs），process_step_resources.program_id 恢复；test_records.program_version_id 恢复；test_record_details.measure_value 补充；设计总览改为25张表；ID规则说明为内部 devices.id + 外部 device_code。
+
+22 表新版适配全量测试 `pytest -q`：139 passed，1 warning（Starlette httpx deprecation）。

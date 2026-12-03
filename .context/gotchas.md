@@ -327,3 +327,9 @@ SQLite 表重建迁移时，若表被其他表外键引用，ALTER TABLE RENAME 
 工件解锁 500 根因：重建 flow_product_route_logs 后，flow_product_lock_logs.route_log_id 外键仍指向 flow_product_route_logs_old。备份 data/backup_before_lock_log_fk_fix_20261202_165453 后重建 flow_product_lock_logs，外键改回 flow_product_route_logs(id)，fkcheck=[]。实测 POST /api/ui/unlock 返回 200。
 
 SQLite 表迁移经验补充：凡被其他表外键引用的父表重建（test_records、flow_product_route_logs），必须同步检查并重建所有直接子表外键（test_record_details、flow_product_route_logs、flow_product_lock_logs），否则运行时报 no such table: main.<old>。
+
+Excel 文件写入注意事项：不要用 `openpyxl` 读取修改（当前工程 venv 未安装），直接操作 xlsx zip 时用 `with ZipFile` 读出 infos + contents 后再写，不能在写入循环里同时从同一个 ZipFile 对象 `read()`，否则 ZIP 被关闭/元数据被读空导致文件只剩 22 字节。
+
+flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未写入托盘上下文且 list_flow 读取了错误的 tray_code 列名（实际是 traycode）。历史回填只限当前仍在制且历史托盘三列全空的记录。
+
+查询投影必须保留事实快照字段；unit_no 在 test_records 有值但 UI 空，根因是 report_query_store._record_to_row() 未投影 unit_no。

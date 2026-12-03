@@ -809,3 +809,10 @@
 - 术语确认：用户所说“新数据库格式”按统一库 25 表理解；UI 仍用中文业务标签，后端字段用 snake_case 新字段；空库只显示空状态，不写入默认主数据。
 
 - 工艺路线设计决策：串行工序只维护有哪些工序及其顺序；成功/失败下站字段不再保留。该决策已在代码、UI、服务层同步。
+
+按 `docs/MES数据库总设计_最终修正版.xlsx` 的 22 表新版设计完成代码适配：外部设备编号与内部 `devices.id` 的转换集中在 `repositories/base.py` 的 `resolve_device_id/resolve_device_code`，程序绑定、心跳、变量、Flow、测试报告、在制产品等仓储均通过 helper 写入/读取；程序拉取/上报历史表按新版设计移除，仍保留空返回接口避免旧页面调用报错。
+
+内置流转端点编号决策：START/LOCK/END 将作为 steps 中隐藏端点，step_no 固定为 1/2/3；业务工序从 4 开始。迁移应保留 step_id，只迁移 step_no 及其文本快照，不清空数据库。
+- **关联**：[ADR-4](architecture.md#adr-4)
+
+上传严格解析口径：业务编号必须反查内部代理键并同时写快照；查不到则上传失败并在 message 返回字段和值。占位值（fixturecode='/'; 推荐 testunit='/'）按可空处理，不自动创建主数据。programname+programversion 先按名称找 program_id，再按版本找 program_versions.id。
