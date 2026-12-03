@@ -5,8 +5,9 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from . import display
+
 from . import client, common
-from ..constants import MISSING_TRAYCODE, is_missing_traycode
 from .client import ApiError as ServiceError
 from .pages.constants import (
     PAGE_TITLE_PRODUCT_QUERY,
@@ -21,7 +22,7 @@ def _result_frame(results: list[dict]) -> pd.DataFrame:
     """工件流转查询：按 flow_product_overview 新字段顺序展示，隐藏内部主键/外键。"""
     columns = [
         "barcode",
-        "product_model",
+        "component_code",
         "process_code",
         "flow_status",
         "current_step",
@@ -29,7 +30,7 @@ def _result_frame(results: list[dict]) -> pd.DataFrame:
         "tray_code",
         "tray_slot",
         "last_test_result",
-        "last_test_device_id",
+        "last_test_device_code",
         "last_test_at",
         "last_event_type",
         "last_event_note",
@@ -42,14 +43,12 @@ def _report_query_frame(results: list[dict]) -> pd.DataFrame:
     """测试报告总览列表：按 test_records 新字段顺序展示。"""
     frame = pd.DataFrame([{
         "barcode": r.get("barcode") or "",
-        "product_model": r.get("product_model") or "",
         "component_code": r.get("component_code") or "",
         "process_code": r.get("process_code") or "",
         "step_no": r.get("step_no") or "",
-        "station_code": r.get("station_code") or "",
-        "device_id": r.get("device_id") or "",
+        "device_code": r.get("device_code") or "",
         "fixture_code": r.get("fixture_code") or "/",
-        "tray_code": MISSING_TRAYCODE if is_missing_traycode(r.get("tray_code")) else r.get("tray_code"),
+        "unit_no": r.get("unit_no") or "",
         "program_name": r.get("program_name") or "",
         "program_version": r.get("program_version") or "",
         "test_execute_time": r.get("test_execute_time") or "",
@@ -58,7 +57,6 @@ def _report_query_frame(results: list[dict]) -> pd.DataFrame:
         "is_final_report": str(r.get("is_final_report") or "false"),
         "fail_count": r.get("fail_count") or 0,
         "fail_test_steps": ", ".join(r.get("fail_test_steps") or []) if isinstance(r.get("fail_test_steps"), list) else str(r.get("fail_test_steps") or ""),
-        "create_time": r.get("create_time") or "",
     } for r in results])
     return frame
 
@@ -77,7 +75,6 @@ def _render_report_query() -> None:
 
     barcode_options = opts(options.get("barcodes", []))
     product_options = opts(options.get("component_codes", []))
-    traycode_options = opts(options.get("tray_codes", []))
     fixturecode_options = opts(options.get("fixture_codes", []))
     result_options = ["全部", "PASS", "FAIL"]
     isfinalreport_options = ["全部", "true", "false"]
@@ -110,8 +107,8 @@ def _render_report_query() -> None:
             persist_state="session",
         )
         report_station = c3.selectbox(
-            "station_code",
-            opts(options.get("station_codes", [])),
+            "device_code",
+            opts(options.get("device_codes", [])),
             key="pq_report_station",
             persist_state="session",
         )
@@ -122,12 +119,6 @@ def _render_report_query() -> None:
             persist_state="session",
         )
         c5, c6, c7, c8 = st.columns(4)
-        report_traycode = c5.selectbox(
-            "tray_code",
-            traycode_options,
-            key="pq_report_traycode",
-            persist_state="session",
-        )
         report_result = c6.selectbox(
             "result",
             result_options,
@@ -154,7 +145,6 @@ def _render_report_query() -> None:
                 product=None if report_product == "全部" else report_product,
                 step_no=step_display_to_no.get(report_step_display),
                 barcode=None if report_barcode == "全部" else report_barcode,
-                traycode=None if report_traycode == "全部" else report_traycode,
                 fixturecode=None if report_fixturecode == "全部" else report_fixturecode,
                 result=None if report_result == "全部" else report_result,
                 isfinalreport=None if report_isfinalreport == "全部" else report_isfinalreport,
@@ -178,7 +168,7 @@ def _render_report_query() -> None:
         st.info("暂无匹配测试报告")
         return
 
-    event = st.dataframe(
+    event = display.dataframe(
         _report_query_frame(rows),
         hide_index=True,
         width="stretch",
@@ -219,17 +209,15 @@ def _render_selected_report_detail(selected: dict | None = None) -> None:
             f"来源 test_records"
         )
         st.session_state["pq_report_detail_caption"] = "选中的测试报告总览"
-        st.dataframe(
+        display.dataframe(
             pd.DataFrame([{
                 "barcode": selected.get("barcode") or "",
-                "product_model": selected.get("product_model") or "",
                 "component_code": selected.get("component_code") or "",
                 "process_code": selected.get("process_code") or "",
                 "step_no": selected.get("step_no") or "",
-                "station_code": selected.get("station_code") or "",
-                "device_id": selected.get("device_id") or "",
+                "device_code": selected.get("device_code") or "",
                 "fixture_code": selected.get("fixture_code") or "/",
-                "tray_code": MISSING_TRAYCODE if is_missing_traycode(selected.get("tray_code")) else selected.get("tray_code"),
+                "unit_no": selected.get("unit_no") or "",
                 "program_name": selected.get("program_name") or "",
                 "program_version": selected.get("program_version") or "",
                 "test_execute_time": selected.get("test_execute_time") or "",
@@ -263,7 +251,7 @@ def _render_selected_report_detail(selected: dict | None = None) -> None:
         st.session_state["pq_report_details_caption"] = "选中的测试报告明细"
         st.session_state["pq_report_details_title_markdown"] = "**测试明细**"
         st.markdown(st.session_state["pq_report_details_title_markdown"])
-        st.dataframe(
+        display.dataframe(
             detail_frame,
             hide_index=True,
             width="stretch",
@@ -282,18 +270,18 @@ def _render_query() -> list[dict]:
         def opts(values):
             """执行 opts。"""
             return ["全部"] + sorted({str(v) for v in values if v not in (None, "")})
-        products = opts([r.get("product_model") for r in overview_rows])
+        products = opts([r.get("component_code") for r in overview_rows])
         process_codes = opts([r.get("process_code") for r in overview_rows])
         workpiece_options = opts([r.get("barcode") for r in overview_rows])
         traycodes = opts([r.get("tray_code") for r in overview_rows])
         tray_slots = opts([r.get("tray_slot") for r in overview_rows])
         test_step_options = opts([r.get("current_step") for r in overview_rows])
         flow_status_options = opts([r.get("flow_status") for r in overview_rows])
-        device_options = opts([r.get("last_test_device_id") for r in overview_rows])
+        device_options = opts([r.get("last_test_device_code") or r.get("last_test_device_id") for r in overview_rows])
 
         c1, c2, c3, c4 = st.columns(4)
         workpiece = c1.selectbox("barcode", workpiece_options, key="pq_workpiece")
-        product = c2.selectbox("product_model", products, key="pq_product")
+        product = c2.selectbox("component_code", products, key="pq_product")
         process_code = c3.selectbox("process_code", process_codes, key="pq_process_code")
         traycode = c4.selectbox("tray_code", traycodes, key="pq_traycode")
         c5, c6, c7, _ = st.columns(4)
@@ -312,7 +300,7 @@ def _render_query() -> list[dict]:
         try:
             st.session_state["pq_results"] = client.product_flow_overview(
                 barcode=None if workpiece == "全部" else workpiece,
-                product_model=None if product == "全部" else product,
+                component_code=None if product == "全部" else product,
                 process_code=None if process_code == "全部" else process_code,
                 tray_code=None if traycode == "全部" else traycode,
                 tray_slot=None if tray_slot == "全部" else tray_slot,
@@ -339,7 +327,7 @@ def _render_results(results: list[dict]) -> None:
             st.session_state.pop("pq_current", None)
             return
         frame = _result_frame(results)
-        event = st.dataframe(
+        event = display.dataframe(
             frame,
             hide_index=True,
             width="stretch",
@@ -386,14 +374,12 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
     # 列顺序按新版 test_records 字段顺序
     ov_frame = pd.DataFrame([{
         "barcode": r.get("barcode") or "",
-        "product_model": r.get("product_model") or "",
         "component_code": r.get("component_code") or "",
         "process_code": r.get("process_code") or "",
         "step_no": r.get("step_no") or "",
-        "station_code": r.get("station_code") or "",
-        "device_id": r.get("device_id") or "",
+        "device_code": r.get("device_code") or "",
         "fixture_code": r.get("fixture_code") or "/",
-        "tray_code": MISSING_TRAYCODE if is_missing_traycode(r.get("tray_code")) else r.get("tray_code"),
+        "unit_no": r.get("unit_no") or "",
         "program_name": r.get("program_name") or "",
         "program_version": r.get("program_version") or "",
         "test_execute_time": r.get("test_execute_time") or "",
@@ -404,7 +390,7 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
         "fail_test_steps": ", ".join(r.get("fail_test_steps") or []) if isinstance(r.get("fail_test_steps"), list) else str(r.get("fail_test_steps") or ""),
         "create_time": r.get("create_time") or "",
     } for r in overview])
-    event = st.dataframe(
+    event = display.dataframe(
         ov_frame, hide_index=True, width="stretch", height=200,
         alt="测试报告总览列表（点击行查看明细）",
         on_select="rerun", selection_mode="single-row",
@@ -431,7 +417,7 @@ def _render_test_history(tests: list[dict], barcode: str, step_no: str | None = 
     if "id" in df.columns:
         df = df.drop(columns=["id"])
     df.insert(0, "序号", range(1, len(df) + 1))
-    st.dataframe(df, hide_index=True, width="stretch", alt="测试明细列表（列来自数据库）")
+    display.dataframe(df, hide_index=True, width="stretch", alt="测试明细列表（列来自数据库）")
 
 
 def _render_product_flow(barcode: str | None = None) -> None:
@@ -458,7 +444,11 @@ def _render_product_flow(barcode: str | None = None) -> None:
     frame = pd.DataFrame(details)
     if "id" in frame.columns:
         frame = frame.drop(columns=["id"])
-    st.dataframe(frame, hide_index=True, width="stretch", alt="工件具体流转记录")
+    if "workpiece_id" in frame.columns:
+        frame = frame.drop(columns=["workpiece_id"])
+    if "test_record_id" in frame.columns:
+        frame = frame.drop(columns=["test_record_id"])
+    display.dataframe(frame, hide_index=True, width="stretch", alt="工件具体流转记录")
 
 def render() -> None:
     """执行 render。"""

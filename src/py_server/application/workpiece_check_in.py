@@ -113,17 +113,9 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
     active = workpiece_checkin_repo.find_active_product(flow_conn, request.barcode)
     componentcode = str((active or {}).get("componentcode") or "")
     if not componentcode:
-        componentcode = workpiece_checkin_repo.find_product_model(flow_conn, request.barcode)
+        componentcode = workpiece_checkin_repo.find_component_code(flow_conn, request.barcode)
     if not active and not componentcode:
         return _reject("产品不存在")
-    if active and not is_missing_traycode(request.traycode):
-        bound_traycode = str(active.get("traycode") or "")
-        if bound_traycode != request.traycode:
-            return _reject(
-                f"产品 {request.barcode} 当前绑定载具为 {bound_traycode or '/'}，"
-                f"与请求载具 {request.traycode} 不匹配"
-            )
-
     process = workpiece_checkin_repo.find_process_for_product(mes_conn, componentcode)
     if process is None:
         return _reject("未找到产品对应的工艺配置")
@@ -166,17 +158,26 @@ def _execute(flow_conn: Conn, mes_conn: Conn, request: CheckInRequest) -> CheckI
     if resource["tray_model_set"]:
         tray = workpiece_checkin_repo.find_tray(mes_conn, request.traycode)
         if tray is None:
-            return _reject(f"当前托盘 {request.traycode} 未注册")
+            return _reject(f"当前载具 {request.traycode} 未注册")
         tray_model = str(tray.get("tray_model") or "")
         if not tray_model:
-            return _reject(f"当前托盘 {request.traycode} 缺少托盘型号配置")
+            return _reject(f"当前载具 {request.traycode} 缺少载具型号配置")
         if tray_model not in resource["tray_model_set"]:
             return _reject(
-                f"当前托盘 {request.traycode} 的型号为 {tray_model}，"
+                f"当前载具 {request.traycode} 的型号为 {tray_model}，"
                 f"与工序要求的型号 {'/'.join(resource['tray_model_set'])} 不匹配"
             )
 
     interlock_error = _check_interlock(flow_conn, mes_conn, request, componentcode, stepon)
     if interlock_error:
         return _reject(interlock_error)
+
+    if active and not is_missing_traycode(request.traycode):
+        bound_traycode = str(active.get("traycode") or "")
+        if bound_traycode != request.traycode:
+            return _reject(
+                f"产品 {request.barcode} 当前绑定载具为 {bound_traycode or '/'}，"
+                f"与请求载具 {request.traycode} 不匹配"
+            )
+
     return CheckInResult(True, "200", "产品允许进站", processcode=processcode, stepon=stepon)

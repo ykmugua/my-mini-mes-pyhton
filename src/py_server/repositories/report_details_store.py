@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import func, select
 
 from .. import db, engine as eg
-from .base import Conn, rows_to_dicts, with_conn, with_read_conn
+from .base import Conn, resolve_device_id, rows_to_dicts, with_conn, with_read_conn
 
 
 DETAIL_RESULT_FAIL = 0
@@ -45,7 +45,11 @@ def _ensure_lookup(conn: Conn, table, value: str, field: str, payload: dict) -> 
 
 
 def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str, station: str,
-                  fixturecode: str, traycode: str, programname: str, programversion: str,
+                  fixturecode: str, traycode: str, testunit: int | None = None,
+                  programname: str = "", programversion: str = "",
+                  component_id: int | None = None, device_id: int | None = None,
+                  needle_bed_id: int | None = None, program_version_id: int | None = None,
+                  process_id: int | None = None, step_id: int | None = None,
                   step_no: str | None = None, process_code: str | None = None,
                   testexecutetime: str, testlongtime: str, result: str, isfinalreport: str,
                   create_time: str, details: list[dict[str, Any]]) -> int:
@@ -54,59 +58,29 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
         if str(detail.get("TestResult") or "").lower() in {"false", "0"}
     ]
     failed_steps = [step for step in failed_steps if step]
-    # 先确保产品主数据存在，再创建工件档案（flow_workpieces 外键指向 products）。
-    if componentcode:
-        _ensure_lookup(conn, eg.products, componentcode, "product_model", {
-            "product_model": componentcode,
-            "product_name": componentcode,
-            "default_process_code": "PROC-001",
-            "remark": "",
-            "enabled": 1,
-            "created_at": "",
-            "updated_at": "",
-        })
     from . import flow_store
     workpiece_id = _workpiece_id(conn, barcode)
     if workpiece_id is None:
         workpiece_id = flow_store.get_or_create_workpiece(conn, barcode, componentcode, "")["id"]
-    station_code = station or ""
-    device_id = station or None
-    if device_id and _lookup(conn, eg.devices, device_id, "device_id") is None:
-        conn.execute(eg.devices.insert().values(
-            device_id=device_id, device_name=device_id, device_model="",
-            station_id=None, enabled=1, remark="",
-        ))
+    device_code = station or ""
     tray_code = traycode or None
-    if tray_code and _lookup(conn, eg.trays, tray_code, "traycode") is None:
-        conn.execute(eg.trays.insert().values(
-            traycode=tray_code, tray_name=tray_code, tray_model="",
-            capacity=None, enabled=1, remark="",
-        ))
     fixture_code = fixturecode or "/"
-    if fixture_code and fixture_code != "/" and _lookup(conn, eg.needle_beds, fixture_code, "needle_bed_code") is None:
-        conn.execute(eg.needle_beds.insert().values(
-            needle_bed_code=fixture_code, needle_bed_name=fixture_code,
-            needle_bed_number="", needle_bed_model="", unit_count=1,
-            enabled=1, remark="",
-        ))
     payload = {
         "test_no": test_no,
         "workpiece_id": int(workpiece_id),
         "barcode": barcode,
-        "product_model": componentcode,
         "component_code": componentcode,
-        "station_code": station_code,
+        "component_id": component_id,
+        "device_code": device_code,
         "fixture_code": None if fixture_code == "/" else fixture_code,
-        "tray_code": None if tray_code == "/" else tray_code,
-        "process_code": (
-            process_code
-            if process_code and _lookup(conn, eg.processes, process_code, "process_code")
-            else None
-        ),
-        "step_no": None,
-        "station_id": None,
+        "process_code": process_code,
+        "process_id": process_id,
+        "step_no": step_no,
+        "step_id": step_id,
         "device_id": device_id,
-        "needle_bed_id": _lookup(conn, eg.needle_beds, fixture_code, "needle_bed_code") if fixture_code != "/" else None,
+        "needle_bed_id": needle_bed_id,
+        "program_version_id": program_version_id,
+        "unit_no": testunit,
         "program_name": programname,
         "program_version": programversion,
         "test_execute_time": testexecutetime,
@@ -174,7 +148,7 @@ def list_records(*, barcode: str | None = None, station: str | None = None,
         if barcode:
             stmt = stmt.where(eg.test_records.c.barcode.contains(barcode))
         if station:
-            stmt = stmt.where(eg.test_records.c.station_code == station)
+            stmt = stmt.where(eg.test_records.c.device_code == station)
         if result:
             stmt = stmt.where(eg.test_records.c.result == result)
         if testexecutetime_from:
@@ -219,7 +193,7 @@ def list_reports(barcode: str, *, conn: Conn | None = None, limit: int = 50) -> 
             row["TestNo"] = row.get("test_no") or ""
             row["Barcode"] = row.get("barcode") or ""
             row["ComponentCode"] = row.get("component_code") or ""
-            row["Station"] = row.get("station_code") or ""
+            row["Station"] = row.get("device_code") or ""
             row["FixtureCode"] = row.get("fixture_code") or "/"
             row["TrayCode"] = row.get("tray_code") or "/"
             row["ProgramName"] = row.get("program_name") or ""

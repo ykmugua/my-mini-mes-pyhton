@@ -61,10 +61,10 @@ def ui_workpiece_history(workpiece: str) -> dict:
     }
 
 
-@router.get("/api/ui/product/route/{product_model}")
-def ui_product_route(product_model: str) -> dict:
+@router.get("/api/ui/product/route/{component_code}")
+def ui_product_route(component_code: str) -> dict:
     """执行 ui_product_route。"""
-    return services.product_route_detail(product_model)
+    return services.product_route_detail(component_code)
 
 
 @router.get("/api/ui/product/report-index")
@@ -93,7 +93,7 @@ def ui_report_traycodes() -> list[dict]:
 
 @router.get("/api/ui/product/report-filter-options")
 def ui_report_filter_options() -> dict:
-    """测试报告筛选选项：产品/条码/托盘来自工序报告库。"""
+    """测试报告筛选选项：产品/条码/设备/治具/工序来自 test_records。"""
     return report_query_store.filter_options()
 
 
@@ -102,7 +102,6 @@ def ui_report_query(
     product: str | None = Query(default=None),
     step_no: str | None = Query(default=None),
     barcode: str | None = Query(default=None),
-    traycode: str | None = Query(default=None),
     fixturecode: str | None = Query(default=None),
     result: str | None = Query(default=None),
     board_status: str | None = Query(default=None),
@@ -110,12 +109,11 @@ def ui_report_query(
     last_report_device: str | None = Query(default=None),
     limit: int = Query(default=200),
 ) -> list[dict]:
-    """按产品型号 + 测试工序直接查询对应工序库的 report_index。"""
+    """按新版 test_records 字段查询测试报告。"""
     return report_query_store.query_reports(
         product=product,
         step_no=step_no,
         barcode=barcode,
-        traycode=traycode,
         fixturecode=fixturecode,
         result=result,
         board_status=board_status,
@@ -128,7 +126,7 @@ def ui_report_query(
 @router.get("/api/ui/product/flow-overview")
 def ui_product_flow_overview(
     barcode: str | None = Query(default=None),
-    product_model: str | None = Query(default=None),
+    component_code: str | None = Query(default=None),
     tray_code: str | None = Query(default=None),
     tray_slot: str | None = Query(default=None),
     last_test_device_id: str | None = Query(default=None),
@@ -143,7 +141,7 @@ def ui_product_flow_overview(
     """执行 ui_product_flow_overview。"""
     return product_flow_store.list_overview(
         barcode=barcode,
-        componentcode=product_model or componentcode,
+        componentcode=component_code or componentcode,
         traycode=tray_code or traycode,
         device=last_test_device_id or device,
         board_status=flow_status or board_status,

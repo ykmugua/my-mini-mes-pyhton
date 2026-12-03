@@ -65,6 +65,7 @@ def _cached_get(cache_key: str, path: str, params: dict | None = None) -> tuple[
     """返回 (data, error)。失败时返回上次成功数据并记录错误。"""
     import streamlit as st
 
+
     try:
         data = _request("GET", path, params=params)
         st.session_state[f"ui_cache_{cache_key}"] = data
@@ -232,7 +233,7 @@ def update_variable_def(name: str, *, type_name: str, value: Any) -> dict:
 # -----------------------------------------------------------------------------
 MASTER_KEYS = (
     "steps", "devices", "programs", "program_versions",
-    "products", "processes", "process_routes", "process_step_resources",
+    "components", "processes", "process_routes", "process_step_resources",
 )
 
 
@@ -309,7 +310,6 @@ def report_query(
     product: str | None = None,
     step_no: str | None = None,
     barcode: str | None = None,
-    traycode: str | None = None,
     fixturecode: str | None = None,
     result: str | None = None,
     board_status: str | None = None,
@@ -324,8 +324,6 @@ def report_query(
         params["step_no"] = step_no
     if barcode:
         params["barcode"] = barcode
-    if traycode:
-        params["traycode"] = traycode
     if fixturecode:
         params["fixturecode"] = fixturecode
     if result:
@@ -340,9 +338,8 @@ def report_query(
 
 
 def latest_report_traycodes() -> dict[str, str]:
-    """按条码返回最近一次测试上报的托盘码。"""
-    rows = _request("GET", "/api/ui/product/report-traycodes")
-    return {str(row.get("barcode") or ""): str(row.get("tray_code") or "") for row in rows}
+    """新版测试报告不保存托盘字段，返回空映射兼容旧调用。"""
+    return {}
 
 
 def report_details(record_id: str | int, step_no: str | None = None) -> list[dict]:
@@ -355,7 +352,7 @@ def report_details(record_id: str | int, step_no: str | None = None) -> list[dic
 
 def product_flow_overview(
     barcode: str | None = None,
-    product_model: str | None = None,
+    component_code: str | None = None,
     tray_code: str | None = None,
     tray_slot: str | None = None,
     last_test_device_id: str | None = None,
@@ -367,8 +364,8 @@ def product_flow_overview(
     params = {}
     if barcode:
         params["barcode"] = barcode
-    if product_model:
-        params["product_model"] = product_model
+    if component_code:
+        params["component_code"] = component_code
     if tray_code:
         params["tray_code"] = tray_code
     if tray_slot:
@@ -418,25 +415,25 @@ def workpiece_history(workpiece: str) -> dict:
     return _request("GET", f"/api/ui/product/workpiece/{workpiece}/history")
 
 
-def product_route(product_model: str) -> dict:
+def product_route(component_code: str) -> dict:
     """执行 product_route。"""
-    return _request("GET", f"/api/ui/product/route/{product_model}")
+    return _request("GET", f"/api/ui/product/route/{component_code}")
 
 
 # -----------------------------------------------------------------------------
 # 工位操作台
 # -----------------------------------------------------------------------------
-def workbench_processes(product_model: str) -> list[dict]:
+def workbench_processes(component_code: str) -> list[dict]:
     """按产品型号列出启用工艺。"""
-    return _request("GET", "/api/ui/workbench/processes", params={"product": product_model})
+    return _request("GET", "/api/ui/workbench/processes", params={"product": component_code})
 
 
-def workbench_recipe(product_model: str, process_code: str | None = None) -> dict:
+def workbench_recipe(component_code: str, process_code: str | None = None) -> dict:
     """执行 workbench_recipe。"""
     return _request(
         "GET",
         "/api/ui/workbench/recipe",
-        params={"product": product_model, "process_code": process_code or ""},
+        params={"product": component_code, "process_code": process_code or ""},
     )
 
 

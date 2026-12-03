@@ -9,6 +9,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from . import registry_helpers as helpers
 from .constants import (
@@ -243,7 +245,7 @@ def render_page() -> None:
         st.subheader(STEP_LIST_SECTION)
         edited_steps: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(
+            display.dataframe(
                 _step_frame(steps, include_delete=False),
                 column_config=_step_config(include_delete=False),
                 hide_index=True,
@@ -251,7 +253,7 @@ def render_page() -> None:
                 alt="工序列表",
             )
         else:
-            edited_steps = st.data_editor(
+            edited_steps = display.data_editor(
                 _step_frame(steps, include_delete=True),
                 column_config=_step_config(include_delete=True),
                 hide_index=True,

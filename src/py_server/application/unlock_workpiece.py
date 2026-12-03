@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from .. import db
+from .. import db, engine as eg
+from sqlalchemy import select
 from ..domain import InvariantViolation
 from ..domain.workpiece.model import Workpiece, UnlockOutcome
 from ..repositories import active_product_repo, flow_store, log_repo, workpiece_repo
@@ -89,6 +90,13 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
                 or wp_row.get("product")
                 or ""
             )
+            process = conn.execute(
+                select(eg.processes).where(eg.processes.c.process_code == process_code)
+            ).fetchone() if process_code else None
+            if process is None:
+                process = conn.execute(select(eg.processes).order_by(eg.processes.c.id).limit(1)).fetchone()
+            if process is not None:
+                process_code = process["process_code"]
             flow_store.get_or_create_overview(
                 conn,
                 barcode=outcome.workpiece,

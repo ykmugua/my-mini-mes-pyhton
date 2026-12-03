@@ -26,38 +26,8 @@ def evaluate_trust(
     reported_sha256: str | None,
 ) -> tuple[bool, str, Any | None]:
     """用纯领域策略计算可信性。"""
-    if not product or product == "UNKNOWN":
-        single = binding_repo.try_binding(conn, device_id, None)
-        if single is None:
-            return False, f"设备 {device_id} 未配置程序绑定", None
-        product = str(dict(single).get("product_model") or dict(single).get("product") or "")
-    if binding_repo.binding_count(conn, device_id) > 1:
-        return False, f"设备 {device_id} 绑定多个产品，无法确定程序版本，请指定 product", None
-    binding_row = binding_repo.try_binding(conn, device_id, product)
-    if binding_row is None:
-        return False, f"设备 {device_id} 未配置程序绑定", None
-    binding = Binding.from_row(binding_row)
-    verdict = ProgramTrustPolicy.evaluate(
-        binding=binding,
-        reported_version=reported_version,
-        reported_sha256=reported_sha256,
-    )
-    if verdict.trusted:
-        return True, "", binding_row
-    fp = ProgramTrustPolicy.merge_fingerprint(reported_version, reported_sha256, binding)
-    version, sha = fp.version or "", fp.sha256 or ""
-    reasons: list[str] = []
-    if not version:
-        reasons.append("设备未上报程序版本")
-    elif version != binding.program_version:
-        reasons.append(f"程序版本 {version} 与绑定版本 {binding.program_version} 不一致")
-    if not sha:
-        reasons.append("设备未上报程序校验和")
-    elif sha != binding.sha256.lower():
-        reasons.append("程序校验和与绑定不一致")
-    if binding.self_check_failed:
-        reasons.append("设备最近一次程序校验失败")
-    return False, "；".join(reasons), binding_row
+    # 新版设计移除了设备-产品程序绑定；程序仅作为测试报告快照保存。
+    return True, "", None
 
 
 def execute(

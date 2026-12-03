@@ -10,6 +10,8 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+
+from . import display
 from streamlit_sortables import sort_items
 
 from . import client
@@ -387,7 +389,7 @@ def _render_card(device: dict, data: dict | None) -> None:
                 details = client.station_fail_details(device_id)
                 if details:
                     frame = pd.DataFrame([{"工件条码": d["barcode"], "失败信息": d["test_item"]} for d in details])
-                    st.dataframe(frame, hide_index=True, width="stretch", alt=f"{name} 失败项明细列表")
+                    display.dataframe(frame, hide_index=True, width="stretch", alt=f"{name} 失败项明细列表")
                 else:
                     st.caption("暂无失败记录")
         with tab_ctrl:
@@ -492,7 +494,7 @@ def _render_device_manager(config_devices: list[dict]) -> list[dict]:
         ])
         edited = None
         if all_config:
-            edited = st.data_editor(
+            edited = display.data_editor(
                 frame,
                 column_config={
                     "设备编号": st.column_config.TextColumn("设备编号", disabled=True, width="medium"),
@@ -782,7 +784,7 @@ def _render_step_fragment() -> None:
             "合格率": f"{(pass_cnt / total * 100):.1f}%" if total else "--",
         })
     frame = pd.DataFrame(rows)
-    st.dataframe(frame, hide_index=True, width="stretch", alt="按工序划分的监控设备统计汇总")
+    display.dataframe(frame, hide_index=True, width="stretch", alt="按工序划分的监控设备统计汇总")
 
     if frame.empty:
         return

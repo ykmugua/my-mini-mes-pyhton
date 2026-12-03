@@ -15,7 +15,7 @@
 | 注册配置 | 一个页面内用标签页维护程序、工序、设备、载具、组件；工序/设备/载具/组件的新增表单支持从模板新建 |
 | 工艺配置 | 独立页面维护工艺号、工艺路线和工序资源；新增工艺支持从原有模板新建 |
 | 开放性变量 | 三层变量树、变量定义、前缀筛选、设备读写、读写日志 |
-| 设备接口 | 程序拉取/下载、程序状态上报、V1.3 整单测试上报、放行查询、变量读写、设备开启状态查询 |
+| 设备接口 | 程序拉取/下载、程序状态上报、V1.4 整单测试上报、放行查询、变量读写、设备开启状态查询 |
 
 技术栈：Python 3.14、FastAPI、Streamlit、SQLAlchemy Core、SQLite、plotly。部署为双进程：FastAPI 提供设备接口和 UI 接口，Streamlit 提供内部操作页面；Streamlit 通过 HTTP 客户端访问 FastAPI，不直接写数据库。
 
@@ -116,7 +116,7 @@ my-mini-mes-pyhton/
 | 文件 | 用途 |
 | --- | --- |
 | `mes.db` | 配置库：主数据、程序绑定、变量与设备状态 |
-| `flow_workpieces` / `flow_active_products` / `flow_product_overview` / `flow_product_route_logs` / `flow_product_lock_logs` | Flow 流转模块：工件档案、当前在制、流转快照、流转事件与锁定审计 |
+| `flow_workpieces` / `flow_active_components` / `flow_product_overview` / `flow_product_route_logs` / `flow_product_lock_logs` | Flow 流转模块：工件档案、当前在制、流转快照、流转事件与锁定审计 |
 | `test_records` / `test_record_details` | Test 测试模块：测试报告主表与测试步骤明细 |
 | `programs/` | 程序文件静态目录 |
 
@@ -142,21 +142,21 @@ Swagger 文档见 `/docs`。常用接口：
 | GET | `/api/program` | 拉取程序元数据与下载地址 |
 | GET | `/programs/{filename}` | 下载程序文件 |
 | POST | `/api/program/status` | 上报程序版本/SHA256/自检结果 |
-| POST | `/api/v1/test-results` | V1.3 整单测试上报（机台主接口） |
+| POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
 | GET | `/api/ui/interlock-check` | 工件放行判定 |
 | GET/POST | `/api/variable/{name}` | 读取/写入开放变量 |
 | GET | `/api/device/enable` | 查询设备是否开启 |
 
-设备端最小 API 集：健康检查、程序元数据、程序文件下载、程序状态上报、放行判定、V1.3 报告上传、变量读写、设备开启状态查询。UI 接口不提供给设备端使用。
+设备端最小 API 集：健康检查、程序元数据、程序文件下载、程序状态上报、放行判定、V1.4 报告上传、变量读写、设备开启状态查询。UI 接口不提供给设备端使用。
 | GET | `/api/ui/master` | 页面主数据快照 |
-| GET | `/api/ui/product/workpieces` | 产品流转查询 |
+| GET | `/api/ui/product/flow-overview` | 工件流转查询 |
 | GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |
 | GET | `/api/ui/product/report-details` | 报告明细 |
 | GET | `/api/ui/workbench/recipe` | 工位操作台工艺与载具规则 |
 | POST | `/api/ui/workbench/inbound` | 手动入站 |
 | POST | `/api/ui/workbench/tray-unbind` | 托盘解绑 |
 
-V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testexecutetime + station + testlongtime`，重试时保持这几个字段不变。
+V1.4 上报不再使用自定义请求头；业务幂等键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
 
 上报成功后系统会：写入 `test_records` 与 `test_record_details`、更新工件与流转快照、刷新看板汇总。只有最终报告（`isfinalreport=true`）才推进工序。
 
@@ -168,10 +168,10 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 - 不可信测试结果会写入，但不计入可信合格率，并锁定工件。
 - FAIL 会锁定工件；人工解锁必须填写原因并勾选确认，且写入 `flow_product_lock_logs`。
 - 放行顺序：设备程序可信 → 工件未锁定 → 非 FAIL → 人工放行 → 前道设备均有可信 PASS。
-- 产品托盘码：产品查询显示最后一次测试上报托盘码；当前绑定托盘在工位操作台“当前已绑定托盘”和托盘扫码解绑页展示。
-- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `flow_active_products` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
+- 产品托盘码：测试报告不保存载具字段；当前绑定载具在工位操作台“当前已绑定载具”和载具解绑页展示。
+- 托盘解绑表示产品下线：写入一条 `托盘解绑` 流转历史，删除 `flow_active_components` 当前在制记录；流转快照、流转日志和测试报告均保留，运行期禁止物理删除。
 - 工位入站按产品型号 + 工序校验允许载具型号。
-- 当前产线占用以 `flow_active_products` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
+- 当前产线占用以 `flow_active_components` 为准，历史流转以 `flow_product_route_logs` 为准，测试报告始终在 `test_records`。
 
 ---
 
@@ -195,7 +195,7 @@ V1.3 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-当前测试覆盖：接口边界、V1.3 上报、可信性/联锁/解锁、产品查询、工位操作台、架构约束与 Streamlit AppTest 冒烟。最近一次全量结果：`139 passed`。
+当前测试覆盖：接口边界、V1.4 上报、可信性/联锁/解锁、产品查询、工位操作台、架构约束与 Streamlit AppTest 冒烟。最近一次全量结果：`139 passed`。
 
 ---
 

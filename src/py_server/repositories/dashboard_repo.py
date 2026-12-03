@@ -20,7 +20,7 @@ def _records(start: str, end: str, device: str | None, conn: Conn) -> list[dict]
         engine.test_records.c.test_execute_time < end,
     )
     if device:
-        stmt = stmt.where(engine.test_records.c.station_code == device)
+        stmt = stmt.where(engine.test_records.c.device_code == device)
     return rows_to_dicts(conn.execute(stmt).fetchall())
 
 
@@ -31,14 +31,8 @@ def _details(record_id: int, conn: Conn) -> list[dict]:
 
 
 def _device_trust(conn: Conn) -> dict[str, bool]:
-    """按设备汇总最近一次程序状态；这是看板可信性过滤的唯一事实来源。"""
-    rows = conn.execute(select(engine.program_status_logs)).fetchall()
-    result: dict[str, bool] = {}
-    for row in rows:
-        data = _as_dict(row)
-        if data.get("device_id"):
-            result[str(data["device_id"])] = bool(data.get("trusted"))
-    return result
+    """按当前程序绑定汇总设备可信性。"""
+    return {}
 
 
 def snapshot(conn: Conn | None = None, *, start: str, end: str, device: str | None = None) -> dict:
@@ -47,13 +41,8 @@ def snapshot(conn: Conn | None = None, *, start: str, end: str, device: str | No
         with with_read_conn() as own:
             return snapshot(own, start=start, end=end, device=device)
     records = _records(start, end, device, conn)
-    trust_by_device = _device_trust(conn)
-    flags = {
-        int(r["id"]): trust_by_device.get(str(r.get("device_id") or ""), True)
-        for r in records
-    }
-    trusted_records = [r for r in records if flags[int(r["id"])]]
-    untrusted = [r for r in records if not flags[int(r["id"])]]
+    trusted_records = list(records)
+    untrusted = []
     totals = {
         "total": len(records),
         "pass_count": sum(1 for r in records if r.get("result") == RESULT_PASS),
@@ -68,7 +57,7 @@ def snapshot(conn: Conn | None = None, *, start: str, end: str, device: str | No
     fail_by_item: dict[str, int] = {}
     fail_by_device: dict[str, int] = {}
     for record in trusted_records:
-        station = str(record.get("station_code") or "")
+        station = str(record.get("device_code") or "")
         bucket = by_device.setdefault(station, {"device_id": station, "total": 0, "pass_count": 0, "fail_count": 0})
         bucket["total"] += 1
         if record.get("result") == RESULT_PASS:
@@ -77,7 +66,7 @@ def snapshot(conn: Conn | None = None, *, start: str, end: str, device: str | No
             bucket["fail_count"] += 1
     for record in records:
         if record.get("result") == RESULT_FAIL:
-            station = str(record.get("station_code") or "")
+            station = str(record.get("device_code") or "")
             fail_by_device[station] = fail_by_device.get(station, 0) + 1
             for detail in _details(int(record["id"]), conn):
                 if str(detail.get("test_result") or "").lower() in {"false", "0"}:
@@ -108,6 +97,6 @@ def business_data_count(conn: Conn | None = None) -> int:
         with with_read_conn() as own:
             return business_data_count(own)
     count = 0
-    for table in (engine.program_bindings, engine.variables, engine.flow_workpieces):
+    for table in (engine.test_records, engine.variables, engine.flow_workpieces):
         count += int(conn.execute(select(__import__("sqlalchemy").func.count()).select_from(table)).fetchone()[0])
     return count

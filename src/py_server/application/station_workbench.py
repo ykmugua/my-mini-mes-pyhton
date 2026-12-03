@@ -36,6 +36,12 @@ def manual_inbound(
                 next_step=str(row.get("next_step") or "") or None,
                 now=now,
             )
+            active_product_repo.upsert({
+                **row,
+                "current_step": row.get("step_no") or "",
+                "updated_at": now,
+            }, conn=conn)
+            active = active_product_repo.get_active(str(row["barcode"]), conn=conn) or {}
             flow_store.append_route_log(
                 conn,
                 barcode=str(row["barcode"]),
@@ -46,12 +52,9 @@ def manual_inbound(
                 device_id=row.get("last_report_device") or None,
                 note=str(row.get("note") or ""),
                 occurred_at=now,
+                traycode=active.get("traycode") or None,
+                tray_slot=active.get("tray_slot") or None,
             )
-            active_product_repo.upsert({
-                **row,
-                "current_step": row.get("step_no") or "",
-                "updated_at": now,
-            }, conn=conn)
 
 
 def unbind_tray(*, traycode: str, operator: str, now: str) -> list[dict]:

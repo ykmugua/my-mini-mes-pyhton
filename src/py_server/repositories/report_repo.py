@@ -13,7 +13,7 @@ def get_by_request_id(conn: Conn, request_id: str) -> dict | None:
     return {
         "request_id": record.get("test_no") or "",
         "barcode": record.get("barcode") or "",
-        "station": record.get("station_code") or "",
+        "station": record.get("device_code") or "",
         "result": record.get("result") or "",
     }
 
@@ -24,8 +24,13 @@ def insert_report(conn: Conn, *, report: dict, details: list[dict], report_engin
         test_no=report["request_id"],
         barcode=report["barcode"],
         componentcode=report["componentcode"],
+        component_id=report.get("component_id"),
         station=report["station"],
+        device_id=report.get("device_id"),
         fixturecode=report.get("fixturecode") or "/",
+        needle_bed_id=report.get("needle_bed_id"),
+        program_version_id=report.get("program_version_id"),
+        testunit=report.get("testunit"),
         traycode=report.get("traycode") or "/",
         programname=report["programname"],
         programversion=report["programversion"],
@@ -45,7 +50,7 @@ def list_reports(barcode: str, conn: Conn, limit: int = 50, report_engine=None) 
     for record in records:
         record["request_id"] = record.get("test_no") or ""
         record["componentcode"] = record.get("component_code") or ""
-        record["station"] = record.get("station_code") or ""
+        record["station"] = record.get("device_code") or ""
         record["Station"] = record["station"]
         record["fixturecode"] = record.get("fixture_code") or "/"
         record["programname"] = record.get("program_name") or ""

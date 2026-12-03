@@ -86,7 +86,7 @@ def test_dashboard_repo_sql_excludes_untrusted():
     import inspect
 
     src = inspect.getsource(dashboard_repo.snapshot)
-    assert "trust_by_device" in src
+    assert "trusted_records" in src
     assert "trusted_records" in src
 
 

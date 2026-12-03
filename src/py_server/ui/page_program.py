@@ -5,6 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from . import display
+
 from . import client
 from .client import ApiError as ServiceError
 from . import common
@@ -106,7 +108,7 @@ def _render_drift_alerts() -> None:
             for item in drifts
         ]
     )
-    st.dataframe(frame, hide_index=True, width="stretch", alt="设备记录表")
+    display.dataframe(frame, hide_index=True, width="stretch", alt="设备记录表")
 
 
 def _render_editor() -> None:
@@ -122,7 +124,7 @@ def _render_editor() -> None:
         "最后拉取时间",
         "更新时间",
     ]
-    editor = st.data_editor(
+    editor = display.data_editor(
         frame,
         alt="程序绑定关系编辑表",
         key="program_editor",
@@ -227,7 +229,7 @@ def _render_logs() -> None:
                     for item in pulls
                 ]
             )
-            st.dataframe(frame, hide_index=True, width="stretch", alt="设备记录表")
+            display.dataframe(frame, hide_index=True, width="stretch", alt="设备记录表")
         else:
             st.caption("暂无拉取记录。")
 
@@ -249,7 +251,7 @@ def _render_logs() -> None:
                     for item in reports
                 ]
             )
-            st.dataframe(frame, hide_index=True, width="stretch", alt="设备记录表")
+            display.dataframe(frame, hide_index=True, width="stretch", alt="设备记录表")
         else:
             st.caption("暂无上报记录。")
 

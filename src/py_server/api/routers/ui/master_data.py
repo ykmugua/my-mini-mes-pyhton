@@ -49,7 +49,7 @@ def get_master_key(key: str) -> list[dict]:
         "needle_beds": master_data_repo.list_needle_beds,
         "programs": master_data_repo.list_programs,
         "program_versions": master_data_repo.list_program_versions,
-        "products": master_data_repo.list_products,
+        "components": master_data_repo.list_products,
         "processes": master_data_repo.list_processes,
         "process_routes": master_data_repo.list_process_routes,
         "process_step_resources": master_data_repo.list_process_step_resources,
@@ -65,9 +65,9 @@ def get_master_key(key: str) -> list[dict]:
 def save_master_key(key: str, payload: MasterDataIn) -> dict:
     """保存master_key。"""
     old_rows: list[dict] = []
-    if key in {"products", "programs", "processes"}:
+    if key in {"components", "programs", "processes"}:
         with with_conn() as conn:
-            if key == "products":
+            if key == "components":
                 old_rows = master_data_repo.list_products(conn)
             elif key == "programs":
                 old_rows = master_data_repo.list_programs(conn)
@@ -80,7 +80,7 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
         "needle_beds": master_data_repo.replace_needle_beds,
         "programs": master_data_repo.replace_programs,
         "program_versions": master_data_repo.replace_program_versions,
-        "products": master_data_repo.replace_products,
+        "components": master_data_repo.replace_products,
         "processes": master_data_repo.replace_processes,
         "process_routes": master_data_repo.replace_process_routes,
         "process_step_resources": master_data_repo.replace_process_step_resources,
@@ -91,12 +91,12 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
         raise NotFoundError(f"未知主数据类型 {key}")
     with with_conn() as conn:
         setters[key](conn, payload.rows)
-        if key == "products":
+        if key == "components":
             renames = {
-                str(old.get("product_model") or ""): str(new.get("product_model") or "")
+                str(old.get("component_code") or ""): str(new.get("component_code") or "")
                 for old, new in zip(old_rows, payload.rows)
-                if old.get("product_model") and new.get("product_model")
-                and str(old.get("product_model")) != str(new.get("product_model"))
+                if old.get("component_code") and new.get("component_code")
+                and str(old.get("component_code")) != str(new.get("component_code"))
             }
             processes = master_data_repo.list_processes(conn)
             changed = False
@@ -107,16 +107,6 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
                     changed = True
             if changed:
                 master_data_repo.replace_processes(conn, processes)
-            from sqlalchemy import update
-
-            from ....engine import program_bindings
-
-            for old, new in renames.items():
-                conn.execute(
-                    update(program_bindings)
-                    .where(program_bindings.c.product == old)
-                    .values(product=new)
-                )
         elif key == "programs":
             renames = {
                 str(old.get("program_name") or ""): str(new.get("program_name") or "")
@@ -158,7 +148,7 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
                 master_data_repo.replace_process_routes(conn, routes)
             if resource_changed:
                 master_data_repo.replace_process_step_resources(conn, resources)
-    if key == "products":
+    if key == "components":
         from ....repositories import product_flow_store
 
         for old, new in renames.items():

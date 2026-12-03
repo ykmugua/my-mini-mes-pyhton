@@ -14,7 +14,7 @@
 | 程序下发 | GET | `/api/program` | 获取程序元数据和下载地址 |
 | 程序下发 | GET | `/programs/{filename}` | 下载程序文件 |
 | 程序状态 | POST | `/api/program/status` | 上报设备当前程序版本、SHA256、自检结果 |
-| 测试上报 | POST | `/api/v1/test-results` | 上传 V1.3 整单测试报告 |
+| 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告 |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
 | 开放性变量 | GET | `/api/variable/{name}` | 读取开放变量 |
 | 开放性变量 | POST | `/api/variable/{name}` | 写入开放变量 |
@@ -31,8 +31,8 @@
 - Content-Type：`application/json; charset=UTF-8`。
 - 内网免认证，不携带 `Authorization`。
 - 上传测试报告不再使用 `x-device-sn`、`x-timestamp`、`x-request-id` 三个自定义请求头。
-- 设备号统一用 `device_id` 或 `station` 表达；它们不是工件条码 `barcode`。
-- 空字符串统一传 `/`。服务端按字符串原样接收，不做数字、布尔或时间解析。
+- 设备号在测试报告上传接口中统一用 `devicecode` 表达；其他接口仍使用 `device_id` 或 `station`，它们不是工件条码 `barcode`。
+- 普通字段空值传 `/`；测试报告上传的 `devicecode`、`barcode`、`result`、`isfinalreport`、`testexecutetime` 等关键字段不允许 `/`。
 
 ---
 
@@ -96,7 +96,7 @@
 
 ### 4.3 POST `/api/program/status`
 
-设备下载/加载程序后上报当前程序状态。可信性判定依赖此接口；V1.3 测试报告本身没有 SHA256 字段。
+设备下载/加载程序后上报当前程序状态。可信性判定依赖此接口；V1.4 测试报告本身没有 SHA256 字段。
 
 请求体：
 
@@ -144,12 +144,12 @@
 
 ### POST `/api/v1/test-results`
 
-上传 V1.3 整单测试报告。接口不再使用自定义请求头。
+上传 V1.4 整单测试报告。接口不再使用自定义请求头。
 
 业务幂等键：
 
 ```text
-barcode + testexecutetime + station + testlongtime
+barcode + testexecutetime + devicecode + testlongtime
 ```
 
 客户端超时重试时必须复用同一组字段值；服务端用该组合去重。
@@ -160,9 +160,9 @@ barcode + testexecutetime + station + testlongtime
 {
   "barcode": "71202011752609010004567V8083",
   "componentcode": "L120201091",
-  "station": "39C0-L2-1F-DIP16-FCT01",
+  "devicecode": "39C0-L2-1F-DIP16-FCT01",
   "fixturecode": "F1002",
-  "traycode": "T02001",
+  "testunit": "1",
   "programname": "TEST-DUT-001",
   "programversion": "V0.0.2",
   "testexecutetime": "2025/4/22 13:55:35.123",
@@ -193,6 +193,7 @@ barcode + testexecutetime + station + testlongtime
 | `componentcode` | string | 是 | 产品型号/组件号 |
 | `station` | string | 是 | 工位/测试站编号，也是设备号 |
 | `fixturecode` | string | 是 | 测试针床码；无值时传 `/` |
+| `testunit` | string | 是 | 测试单元序号；对应 `unit_no` |
 | `traycode` | string | 是 | 载具码；无值时传 `/` |
 | `programname` | string | 是 | 测试程序名称 |
 | `programversion` | string | 是 | 测试程序版本 |
@@ -260,8 +261,9 @@ barcode + testexecutetime + station + testlongtime
 ```json
 {
   "barcode": "71202011752609010004567V8083",
-  "station": "39C0-L2-1F-DIP16-FCT01",
+  "devicecode": "39C0-L2-1F-DIP16-FCT01",
   "fixturecode": "F1002",
+  "testunit": "1",
   "traycode": "T02001"
 }
 ```

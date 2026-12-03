@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from . import registry_helpers as helpers
 from .constants import (
@@ -191,9 +193,9 @@ def render_page() -> None:
         st.subheader(NEEDLE_BED_LIST_SECTION)
         edited: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(_frame(rows, include_delete=False), column_config=_config(include_delete=False), hide_index=True, width="stretch", alt="针床列表")
+            display.dataframe(_frame(rows, include_delete=False), column_config=_config(include_delete=False), hide_index=True, width="stretch", alt="针床列表")
         else:
-            edited = st.data_editor(
+            edited = display.data_editor(
                 _frame(rows, include_delete=True),
                 column_config=_config(include_delete=True),
                 hide_index=True,

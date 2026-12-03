@@ -23,7 +23,7 @@
 | HTTP 接口 | FastAPI | 提供设备接口和 UI 数据接口，使用 Pydantic 模型校验请求 |
 | 页面 | Streamlit | 内部工具页面，使用 `st.navigation` 组织多页面 |
 | 数据访问 | SQLAlchemy Core | 只用 Core 和 `text()`，不引入 ORM 实体映射 |
-| 数据库 | SQLite（WAL） | 配置库 `mes.db`、流转库 `ProductFlow.db`、报告库 `TestReport.db` |
+| 数据库 | SQLite（WAL） | 配置库 `mes.db`、流转库 `统一库 data/mes.db`、报告库 `统一库 data/mes.db` |
 | 测试 | pytest、AppTest | 接口测试、业务规则测试、架构约束测试、Streamlit 页面冒烟 |
 | 配置 | 环境变量 | 所有路径、地址、时区均可通过 `MES_*` 环境变量覆盖 |
 
@@ -66,7 +66,7 @@ ui ──HTTP──▶ api/routers ──▶ services ──▶ application ─�
 
 | 规则类型 | 默认位置 | 示例 |
 | --- | --- | --- |
-| 请求体字段格式校验 | API / Pydantic schema | V1.3 顶层字段、明细字段、空值 `/` 占位 |
+| 请求体字段格式校验 | API / Pydantic schema | V1.4 顶层字段、明细字段、空值 `/` 占位 |
 | 依赖外部状态的准入检查 | services / application + repositories | 设备 SN 是否注册、设备是否启用、载具是否占用 |
 | 幂等和查重 | application + repositories + 数据库约束 | `request_id` 重复、UUID 重复、测试项重复冲突 |
 | 依赖统计或配置的流程卡控 | application / services | 设备使用次数超限、当班容量上限 |
@@ -121,7 +121,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 #### `api/routers/device/test_result.py`
 
-- `post_test_results_v1()`：V1.3 整单上报。校验 schema、构造 envelope、调用 `upload_test_result_v1.execute()`。
+- `post_test_results_v1()`：V1.4 整单上报。校验 schema、构造 envelope、调用 `upload_test_result_v1.execute()`。
 
 #### `api/routers/ui/master_data.py`
 
@@ -162,7 +162,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 #### `upload_test_result_v1.py`
 
-- `execute()`：V1.3 整单上报主流程。
+- `execute()`：V1.4 整单上报主流程。
   1. 校验请求头和结果字段；
   2. `request_id` 幂等检查；
   3. 每条明细触发内部单条结果上报，保留可信性/联锁链路；
@@ -228,7 +228,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 #### `report_details_store.py`
 
-测试报告统一放在 `TestReport.db`，但在库内按工序分表：
+测试报告统一放在 `统一库 data/mes.db`，但在库内按工序分表：
 
 - `report_index_<step_no>`：每道工序一张报告总览表；
 - `SN_<step>_<barcode>_<hash>`：每条报告/每个条码在对应工序下的明细表；
@@ -303,11 +303,11 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 配置库，保存：
 
 - 主数据：`steps`、`devices`、`trays`、`products`、`processes`、`process_routes`、`process_step_resources`；
-- 程序：`programs`、`program_versions`、`program_bindings`、拉取/状态日志；
+- 程序：`programs`、`program_versions`、`程序绑定（已移除）`、拉取/状态日志；
 - 变量：`variables`、`variable_logs`；
 - 设备状态：`device_heartbeats`。
 
-### `ProductFlow.db`
+### `统一库 data/mes.db`
 
 - `active_products`：当前产线上的在制工件；
 - `workpieces`：工件档案与工件级锁定状态；
@@ -319,7 +319,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 - 状态：`normal`、`lock`、`final`；
 - 终端下站：`LOCK`、`END`。
 
-### `TestReport.db`
+### `统一库 data/mes.db`
 
 统一测试报告库，保存测试主表、测试结果和看板汇总，并按工序分表：
 
@@ -362,7 +362,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 ### 7.6 幂等模式
 
 - 测试结果唯一键：`(workpiece, device_id, test_item)`；
-- V1.3 主表幂等键：`request_id`；
+- V1.4 主表幂等键：`request_id`；
 - 入站工件占位：`INSERT ... ON CONFLICT DO NOTHING`。
 
 ### 7.7 状态机模式
@@ -385,7 +385,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 ## 8. 关键流程
 
-### 8.1 V1.3 测试上报
+### 8.1 V1.4 测试上报
 
 ```text
 POST /api/v1/test-results
@@ -394,9 +394,9 @@ POST /api/v1/test-results
           ├─ request_id 幂等
           ├─ 每条明细调用单条上报（可信性/联锁）
           ├─ 写 test_reports
-          ├─ 写 TestReport.db: SN_<step>_... 明细表
-          ├─ 写 TestReport.db: report_index_<step> 工序总览
-          ├─ 写 ProductFlow.db 当前状态和历史明细，并同步 ProductFlow.db.active_products
+          ├─ 写 统一库 data/mes.db: SN_<step>_... 明细表
+          ├─ 写 统一库 data/mes.db: report_index_<step> 工序总览
+          ├─ 写 统一库 data/mes.db 当前状态和历史明细，并同步 统一库 data/mes.db.active_products
           └─ 更新 station_summary / station_fail_detail
 ```
 
@@ -411,9 +411,9 @@ POST /api/ui/workbench/inbound
       ├─ 托盘容量与占用校验
       ├─ ProductFlow 当前状态校验
       └─ station_workbench.manual_inbound()
-          ├─ ProductFlow.db.workpieces 插入占位
-          ├─ ProductFlow.db.active_products 写在制记录
-          └─ ProductFlow.db 写总览与首条流转
+          ├─ 统一库 data/mes.db.workpieces 插入占位
+          ├─ 统一库 data/mes.db.active_products 写在制记录
+          └─ 统一库 data/mes.db 写总览与首条流转
 ```
 
 ### 8.3 结束当前在制状态
@@ -462,7 +462,7 @@ DELETE /api/ui/product/flow 或 /tray-flow
 
 覆盖：
 
-- 设备接口与 V1.3 上报；
+- 设备接口与 V1.4 上报；
 - 程序可信性、联锁与解锁；
 - ProductFlow 入站/解绑/结束在制；
 - 测试报告查询与工序隔离；

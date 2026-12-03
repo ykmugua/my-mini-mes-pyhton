@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 
 from .. import engine
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import Conn, resolve_device_code, rows_to_dicts, with_read_conn
 
 
 def get_workpiece(conn: Conn, workpiece: str) -> Any | None:
@@ -15,8 +15,8 @@ def get_workpiece(conn: Conn, workpiece: str) -> Any | None:
     if row is None:
         return None
     data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
-    data["product"] = data.get("product_model") or ""
-    data["current_device"] = data.get("lock_device_id") or ""
+    data["product"] = data.get("component_code") or ""
+    data["current_device"] = resolve_device_code(conn, data["lock_device_id"]) if data.get("lock_device_id") else ""
     data["status"] = data.get("workpiece_status") or "PENDING"
     return data
 
@@ -27,8 +27,8 @@ def public_workpiece(conn: Conn, workpiece: str) -> dict:
         return {"workpiece": workpiece, "exists": False, "locked": False, "status": "PENDING"}
     data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
     data["workpiece"] = data.get("barcode") or workpiece
-    data["product"] = data.get("product_model") or ""
-    data["current_device"] = data.get("lock_device_id") or ""
+    data["product"] = data.get("component_code") or ""
+    data["current_device"] = resolve_device_code(conn, data["lock_device_id"]) if data.get("lock_device_id") else ""
     data["status"] = data.get("workpiece_status") or "PENDING"
     data["exists"] = True
     data["locked"] = bool(data.get("is_locked"))
@@ -43,7 +43,7 @@ def insert_workpiece_ignore(conn: Conn, *, workpiece: str, product: str | None, 
 def set_workpiece_product(conn: Conn, workpiece: str, product: str, now: str) -> None:
     conn.execute(engine.flow_workpieces.update()
                  .where(engine.flow_workpieces.c.barcode == workpiece)
-                 .values(product_model=product, updated_at=now))
+                 .values(component_code=product, updated_at=now))
 
 
 def lock_workpiece(conn: Conn, *, workpiece: str, device_id, reason: str, now: str) -> None:

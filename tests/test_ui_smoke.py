@@ -37,7 +37,7 @@ def test_program_page_editor_and_metrics(seeded):
     at = _run(UI_DIR / "program_app.py")
     labels = [metric.label for metric in at.metric]
     assert labels == ["绑定关系", "版本漂移告警", "可生产设备"]
-    assert at.metric[0].value == "5"
+    assert at.metric[0].value == "0"
     buttons = {button.label: button for button in at.button}
     assert buttons["保存程序绑定关系"].disabled is False
     assert buttons["发布并更新绑定"].disabled is False

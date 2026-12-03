@@ -8,6 +8,7 @@ from typing import Any
 
 import streamlit as st
 
+
 STATE_SCHEMA_VERSION = 10
 MOCK_LOG_TIME = datetime(2026, 11, 13, 9, 30, 0)
 
@@ -228,15 +229,15 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
                 "version_description": "正式终检参数模板",
             },
         ],
-        "products": [
+        "components": [
             {
-                "product_model": "P-1001",
-                "product_name": "电源模块",
+                "component_code": "P-1001",
+                "component_name": "电源模块",
                 "remark": "",
             },
             {
-                "product_model": "P-1002",
-                "product_name": "控制板",
+                "component_code": "P-1002",
+                "component_name": "控制板",
                 "remark": "待配置",
             },
         ],
@@ -360,7 +361,7 @@ def initialize_program_state() -> None:
     for key in (
         "program_pulls",
         "program_status_logs",
-        "products",
+        "components",
         "processes",
         "process_routes",
         "process_step_resources",

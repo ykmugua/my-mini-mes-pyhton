@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from . import registry_helpers as helpers
 from .constants import (
@@ -189,13 +191,13 @@ def render_page() -> None:
         st.subheader(DEVICE_LIST_SECTION)
         edited_devices: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(
+            display.dataframe(
                 _device_frame(devices, include_delete=False),
                 column_config=_device_config(include_delete=False),
                 hide_index=True, width="stretch", alt="设备列表",
             )
         else:
-            edited_devices = st.data_editor(
+            edited_devices = display.data_editor(
                 _device_frame(devices, include_delete=True),
                 column_config=_device_config(include_delete=True),
                 hide_index=True, num_rows="fixed", width="stretch",

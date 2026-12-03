@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from . import display
+
 from . import client, common, tag_page
 from .client import ApiError as ServiceError
 from ..constants import MISSING_TRAYCODE, is_missing_traycode
@@ -53,10 +55,10 @@ def _eligible_products(
         if bool(process.get("enabled"))
     }
     return [
-        str(product["product_model"])
+        str(product["component_code"])
         for product in products
         if bool(product.get("enabled"))
-        and str(product.get("product_model")) in enabled_process_components
+        and str(product.get("component_code")) in enabled_process_components
     ]
 
 
@@ -288,7 +290,7 @@ def _submit_or_focus_next_barcode(
     token: int,
     capacity: int,
     current_index: int,
-    product_model: str,
+    component_code: str,
     process_code: str,
     traycode: str,
     operator: str,
@@ -329,7 +331,7 @@ def _submit_or_focus_next_barcode(
             return
         try:
             result = client.manual_inbound(
-                product=product_model,
+                product=component_code,
                 process_code=process_code,
                 step_no=step_no,
                 traycode=traycode,
@@ -378,7 +380,7 @@ def _handle_barcode_change(
     token: int,
     capacity: int,
     index: int,
-    product_model: str,
+    component_code: str,
     process_code: str,
     operator: str,
 ) -> None:
@@ -392,7 +394,7 @@ def _handle_barcode_change(
         token=token,
         capacity=capacity,
         current_index=index,
-        product_model=product_model,
+        component_code=component_code,
         process_code=process_code,
         traycode=str(st.session_state.get(INBOUND_TRAY_KEY) or ""),
         operator=operator,
@@ -404,7 +406,7 @@ def _handle_enabled_change(
     token: int,
     capacity: int,
     index: int,
-    product_model: str,
+    component_code: str,
     process_code: str,
     operator: str,
 ) -> None:
@@ -415,7 +417,7 @@ def _handle_enabled_change(
         token=token,
         capacity=capacity,
         current_index=index,
-        product_model=product_model,
+        component_code=component_code,
         process_code=process_code,
         traycode=str(st.session_state.get(INBOUND_TRAY_KEY) or ""),
         operator=operator,
@@ -495,21 +497,21 @@ def _render_inbound(
         vertical_alignment="bottom",
     )
     with model_column:
-        product_model = st.selectbox(
+        component_code = st.selectbox(
             "产品型号",
             product_options,
             index=None,
             placeholder="请选择产品型号",
-            key="workbench_product_model",
+            key="workbench_component_code",
             persist_state="session",
             on_change=_reset_inbound_for_product_change,
         )
     process_options: list[str] = []
-    if product_model:
+    if component_code:
         try:
             process_options = [
                 f"{item['process_code']} · {item.get('process_name') or '未命名工艺'}"
-                for item in client.workbench_processes(product_model)
+                for item in client.workbench_processes(component_code)
             ]
         except ServiceError as exc:
             st.error(f"读取产品工艺列表失败：{exc}")
@@ -518,18 +520,18 @@ def _render_inbound(
             "工艺",
             process_options,
             index=0 if len(process_options) == 1 else None,
-            placeholder="请先选择产品型号" if not product_model else "请选择工艺",
+            placeholder="请先选择产品型号" if not component_code else "请选择工艺",
             key=INBOUND_PROCESS_KEY,
             persist_state="session",
             on_change=_reset_inbound_for_process_change,
-            disabled=not product_model or not process_options,
+            disabled=not component_code or not process_options,
         )
     recipe = None
     route_options: dict[str, dict] = {}
     selected_process_code = str(process_label).split(" · ", 1)[0] if process_label else ""
-    if product_model and selected_process_code:
+    if component_code and selected_process_code:
         try:
-            recipe = client.workbench_recipe(product_model, selected_process_code)
+            recipe = client.workbench_recipe(component_code, selected_process_code)
         except ServiceError as exc:
             st.error(f"读取产品工艺失败：{exc}")
         if recipe is not None:
@@ -559,7 +561,7 @@ def _render_inbound(
             key=BARCODE_COLUMNS_KEY,
             persist_state="session",
         ))
-    if not product_model or not selected_process_code or recipe is None:
+    if not component_code or not selected_process_code or recipe is None:
         return
     if not route_options:
         return
@@ -645,7 +647,7 @@ def _render_inbound(
                                     "token": token,
                                     "capacity": capacity,
                                     "index": index,
-                                    "product_model": product_model,
+                                    "component_code": component_code,
                                     "process_code": selected_process_code,
                                     "operator": operator,
                                 },
@@ -666,7 +668,7 @@ def _render_inbound(
                                     "token": token,
                                     "capacity": capacity,
                                     "index": index,
-                                    "product_model": product_model,
+                                    "component_code": component_code,
                                     "process_code": selected_process_code,
                                     "operator": operator,
                                 },
@@ -829,7 +831,7 @@ def _render_active_products(*, read_only: bool) -> None:
             return
 
         frame = _active_product_frame(filtered)
-        st.dataframe(
+        display.dataframe(
             frame,
             hide_index=True,
             width="stretch",
@@ -897,7 +899,7 @@ def render() -> None:
     if not snapshot:
         st.error("无法读取主数据，工位操作台暂不可用。")
         return
-    products = snapshot.get("products", [])
+    products = snapshot.get("components", [])
     processes = snapshot.get("processes", [])
     steps = snapshot.get("steps", [])
     trays = snapshot.get("trays", [])

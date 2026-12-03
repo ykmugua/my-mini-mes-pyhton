@@ -57,7 +57,24 @@ def test_product_query_uses_flow_product_overview_new_fields(client, seeded):
     assert row["tray_code"] == flow_row["tray_code"]
     assert "id" not in frame.columns
     assert "workpiece_id" not in frame.columns
+    assert not [c for c in frame.columns if c.endswith("_id")]
     assert list(frame.columns).index("tray_slot") == list(frame.columns).index("tray_code") + 1
+
+    detail = client.get("/api/ui/product/flow-details", params={"barcode": "SN202611180001"}).json()
+    assert detail
+    assert "id" not in detail[0]
+    assert "workpiece_id" not in detail[0]
+    expected_detail_columns = [
+        "process_code", "event_type", "from_step", "to_step",
+        "flow_status_after", "device_id", "traycode", "tray_slot", "operator",
+        "test_record_id", "note", "occurred_at",
+    ]
+    assert list(detail[0].keys()) == expected_detail_columns
+
+    at_detail = AppTest.from_file(str(UI_DIR / "product_query_app.py"), default_timeout=90).run()
+    at_detail.session_state["pq_current"] = "SN202611180001"
+    at_detail.run()
+    assert not at_detail.exception, [str(item.value) for item in at_detail.exception]
 
 
 def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
@@ -93,9 +110,8 @@ def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
     for label in [
         "barcode",
         "component_code",
-        "station_code",
+        "device_code",
         "fixture_code",
-        "tray_code",
         "step_no",
         "result",
         "is_final_report",
@@ -108,20 +124,18 @@ def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
     report_table = at.dataframe(key="pq_report_result_table")
     assert list(report_table.value.columns)[:4] == [
         "barcode",
-        "product_model",
-        "component_code",
-        "process_code",
-    ]
-    assert list(report_table.value.columns) == [
-        "barcode",
-        "product_model",
         "component_code",
         "process_code",
         "step_no",
-        "station_code",
-        "device_id",
+    ]
+    assert list(report_table.value.columns) == [
+        "barcode",
+        "component_code",
+        "process_code",
+        "step_no",
+        "device_code",
         "fixture_code",
-        "tray_code",
+        "unit_no",
         "program_name",
         "program_version",
         "test_execute_time",
@@ -130,7 +144,6 @@ def test_report_query_by_product_and_step_reads_unified_db(client, seeded):
         "is_final_report",
         "fail_count",
         "fail_test_steps",
-        "create_time",
     ]
     # 查询按钮只在点击的 rerun 为 True；后续 rerun 保留结果表但不显示旧详情。
     at.run()

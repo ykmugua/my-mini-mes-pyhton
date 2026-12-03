@@ -9,6 +9,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from .. import client
 from .constants import (
@@ -306,7 +308,7 @@ def _render_program_history(read_only: bool, programs: list[dict]) -> None:
         }
         for item in history
     ])
-    st.dataframe(frame, hide_index=True, width="stretch", alt="程序历史版本列表")
+    display.dataframe(frame, hide_index=True, width="stretch", alt="程序历史版本列表")
     if read_only:
         return
     version_items = [item for item in history if item.get("version_id") is not None]
@@ -468,10 +470,10 @@ def render_page() -> None:
         }
         edited_programs: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(frame.drop(columns=[DISABLE_PROGRAM_BUTTON]), column_config=column_config,
+            display.dataframe(frame.drop(columns=[DISABLE_PROGRAM_BUTTON]), column_config=column_config,
                          hide_index=True, width="stretch", alt="当前运行程序列表")
         else:
-            edited_programs = st.data_editor(
+            edited_programs = display.data_editor(
                 frame, column_config=column_config, hide_index=True, num_rows="fixed",
                 width="stretch", alt="当前运行程序编辑器", key="program_editor",
                 on_change=_on_program_editor_change,
@@ -578,12 +580,12 @@ def render_page() -> None:
                 st.session_state["_program_version_names"] = [p["program_version"] for p in versions]
                 st.session_state["_program_version_program"] = selected
                 if read_only:
-                    st.dataframe(
+                    display.dataframe(
                         hist_frame.drop(columns=[DISABLE_PROGRAM_VERSION_BUTTON]), hide_index=True,
                         width="stretch", alt="历史程序版本列表",
                     )
                 else:
-                    edited_hist = st.data_editor(
+                    edited_hist = display.data_editor(
                         hist_frame, column_config=hist_config, hide_index=True,
                         num_rows="fixed", width="stretch", alt="历史程序版本编辑器",
                         key="program_history_editor",

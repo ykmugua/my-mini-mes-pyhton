@@ -199,7 +199,7 @@ def replace_bindings(rows: Iterable[dict]) -> int:
         cleaned.append(
             {
                 "device_id": device_id,
-                "product_model": product,
+                "component_code": product,
                 "program_id": product,
                 "product": product,
                 "program_version": version,
@@ -213,33 +213,19 @@ def replace_bindings(rows: Iterable[dict]) -> int:
 
 
 def upsert_binding(device_id, product, program_version, download_url, sha256) -> dict:
-    """执行 upsert_binding。"""
-    device_id = _clean_text(device_id, "设备标识")
-    product = _clean_text(product, "产品型号")
-    program_version = _clean_text(program_version, "程序版本", max_len=64)
-    download_url = _clean_url(download_url)
-    sha256 = _clean_sha256(sha256)
-    now = db.utc_now_iso()
-    payload = {
+    """新版设计不保存程序绑定，返回兼容记录。"""
+    return {
         "device_id": device_id,
-        "product_model": product,
-        "program_id": product,
         "product": product,
         "program_version": program_version,
         "download_url": download_url,
         "sha256": sha256,
+        "updated_at": db.utc_now_iso(),
     }
-    with _tx() as conn:
-        binding_repo.upsert_binding(conn, payload, now)
-    with _read() as conn:
-        return dict(_binding_or_404(conn, device_id, product))
 
 
 def publish_program_file(device_id, product, program_version, filename, content) -> dict:
-    """执行 publish_program_file。"""
-    device_id = _clean_text(device_id, "设备标识")
-    product = _clean_text(product, "产品型号")
-    program_version = _clean_text(program_version, "程序版本", max_len=64)
+    """只保存程序文件，不创建设备-程序绑定。"""
     saved = program_files.save_program_file(
         device_id=device_id,
         product=product,
@@ -247,31 +233,19 @@ def publish_program_file(device_id, product, program_version, filename, content)
         filename=filename,
         content=content,
     )
-    binding = upsert_binding(device_id, product, program_version, saved["url"], saved["sha256"])
-    return {"binding": binding, "stored_path": saved["stored_path"], "url": saved["url"], "sha256": saved["sha256"]}
+    return {"stored_path": saved["stored_path"], "url": saved["url"], "sha256": saved["sha256"]}
 
 
 def record_program_pull(device_id: str, product: str | None) -> dict:
-    """记录program_pull。"""
-    device_id = _clean_text(device_id, "设备标识")
-    now = db.utc_now_iso()
-    with _tx() as conn:
-        binding = _binding_or_404(conn, device_id, product)
-        binding_repo.mark_pulled(conn, binding["id"], now)
-        binding_repo.insert_pull_log(
-            conn,
-            {
-                "device_id": binding["device_id"],
-                "product": binding["product"],
-                "program_version": binding["program_version"],
-                "sha256": binding["sha256"],
-                "pulled_at": now,
-            },
-        )
-        data = dict(binding)
-        data["last_pull_at"] = now
-        data["pulled_at"] = now
-        return data
+    """新版设计不保存程序绑定，返回兼容空记录。"""
+    return {
+        "device_id": _clean_text(device_id, "设备标识"),
+        "product": product or "",
+        "program_version": "",
+        "download_url": "",
+        "sha256": "",
+        "last_pull_at": db.utc_now_iso(),
+    }
 
 
 def report_program_status(device_id, product, reported_version, reported_sha256, sha256_ok=None) -> dict:
@@ -451,7 +425,7 @@ def interlock_check(workpiece: str, device_id: str | None = None, product: str |
             wp.unlock_by = last_unlock["operator"]
             wp.unlock_reason = last_unlock["reason"]
         device_id = (device_id or "").strip() or ((wp.current_device or "") if wp else "")
-        wp_product = (wp_row.get("product") or wp_row.get("product_model")) if wp_row else None
+        wp_product = (wp_row.get("product") or wp_row.get("component_code")) if wp_row else None
         resolved_product = _resolve_product(conn, device_id, product, wp_product)
         requested_product = str(product).strip() if product else ""
         product_mismatch = (
@@ -870,7 +844,7 @@ def set_variable(name: str, value: Any, device_id: str) -> dict:
             value=stored, now=now,
         )
         row = variable_repo.get_variable_row(conn, name)
-        return _variable_public(row)
+        return _variable_public(variable_repo.public_row(conn, row))
 
 
 def _validate_variable_name(name: str) -> str:
@@ -1004,11 +978,11 @@ def workpiece_unlock_history(workpiece: str) -> list[dict]:
     return product_query_repo.unlock_history(workpiece)
 
 
-def product_route_detail(product_model: str) -> dict:
+def product_route_detail(component_code: str) -> dict:
     """执行 product_route_detail。"""
     return {
-        "info": product_query_repo.product_info(product_model),
-        "route": product_query_repo.product_route(product_model),
+        "info": product_query_repo.product_info(component_code),
+        "route": product_query_repo.product_route(component_code),
     }
 
 
@@ -1046,36 +1020,29 @@ def _next_step_after_route(routes: list[dict], step_no: str) -> str:
     return "END"
 
 
-def _workbench_recipe(conn: Conn, product_model: str, process_code: str | None = None) -> dict:
+def _workbench_recipe(conn: Conn, component_code: str, process_code: str | None = None) -> dict:
     """执行 workbench_recipe。"""
     product = next(
         (
             item
             for item in master_data_repo.list_products(conn)
-            if str(item.get("product_model")) == product_model
+            if str(item.get("component_code")) == component_code
         ),
         None,
     )
     if product is None:
-        raise NotFoundError(f"产品型号 {product_model} 不存在")
+        raise NotFoundError(f"产品型号 {component_code} 不存在")
     if not bool(product.get("enabled")):
-        raise ValidationError(f"产品型号 {product_model} 已停用")
+        raise ValidationError(f"产品型号 {component_code} 已停用")
 
     processes = [
         item
         for item in master_data_repo.list_processes(conn)
-        if str(item.get("component_no") or "") == product_model
+        if str(item.get("component_no") or "") == component_code
         and bool(item.get("enabled"))
     ]
-    if not processes and product.get("default_process_code"):
-        processes = [
-            item
-            for item in master_data_repo.list_processes(conn)
-            if str(item.get("process_code")) == str(product.get("default_process_code"))
-            and bool(item.get("enabled"))
-        ]
     if not processes:
-        raise ValidationError(f"产品型号 {product_model} 未绑定启用工艺")
+        raise ValidationError(f"产品型号 {component_code} 未绑定启用工艺")
     process = None
     if process_code:
         process = next(
@@ -1083,12 +1050,12 @@ def _workbench_recipe(conn: Conn, product_model: str, process_code: str | None =
             None,
         )
         if process is None:
-            raise ValidationError(f"工艺 {process_code} 不属于产品型号 {product_model} 或未启用")
+            raise ValidationError(f"工艺 {process_code} 不属于产品型号 {component_code} 或未启用")
     elif len(processes) == 1:
         process = processes[0]
     else:
         codes = "、".join(str(item["process_code"]) for item in processes)
-        raise ValidationError(f"产品型号 {product_model} 绑定多个启用工艺，请选择工艺：{codes}")
+        raise ValidationError(f"产品型号 {component_code} 绑定多个启用工艺，请选择工艺：{codes}")
 
     selected_process_code = str(process["process_code"])
     routes = sorted(
@@ -1146,34 +1113,34 @@ def _workbench_recipe(conn: Conn, product_model: str, process_code: str | None =
     }
 
 
-def workbench_recipe(product_model: str, process_code: str | None = None) -> dict:
+def workbench_recipe(component_code: str, process_code: str | None = None) -> dict:
     """按产品型号倒查启用工艺、路线和允许的载具型号。"""
-    product_model = _clean_text(product_model, "产品型号")
+    component_code = _clean_text(component_code, "产品型号")
     process_code = str(process_code).strip() if process_code else None
     with _read() as conn:
-        return _workbench_recipe(conn, product_model, process_code)
+        return _workbench_recipe(conn, component_code, process_code)
 
 
-def workbench_processes(product_model: str) -> list[dict]:
+def workbench_processes(component_code: str) -> list[dict]:
     """列出产品型号下已启用的工艺。"""
-    product_model = _clean_text(product_model, "产品型号")
+    component_code = _clean_text(component_code, "产品型号")
     with _read() as conn:
         product = next(
             (
                 item for item in master_data_repo.list_products(conn)
-                if str(item.get("product_model")) == product_model
+                if str(item.get("component_code")) == component_code
             ),
             None,
         )
         if product is None:
-            raise NotFoundError(f"产品型号 {product_model} 不存在")
+            raise NotFoundError(f"产品型号 {component_code} 不存在")
         return [
             {
                 "process_code": str(item.get("process_code") or ""),
                 "process_name": str(item.get("process_name") or ""),
             }
             for item in master_data_repo.list_processes(conn)
-            if str(item.get("component_no") or "") == product_model
+            if str(item.get("component_no") or "") == component_code
             and bool(item.get("enabled"))
         ]
 

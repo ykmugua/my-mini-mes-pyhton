@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from . import display
+
 from . import client
 from ..constants import is_missing_traycode
 from .pages.constants import BOUND_TRAY_SECTION, BOUND_TRAY_UNBIND_BUTTON
@@ -119,7 +121,7 @@ def render_content(*, read_only: bool) -> None:
                 key=UNBIND_CLICK_KEY,
                 width="small",
             )
-        st.dataframe(
+        display.dataframe(
             pd.DataFrame(display),
             column_config=column_config,
             hide_index=True,

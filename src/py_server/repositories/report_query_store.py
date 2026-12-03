@@ -26,20 +26,20 @@ def _record_to_row(record: dict[str, Any]) -> dict[str, Any]:
     failed = _json_list(record.get("fail_test_steps"))
     step_no = str(record.get("step_no") or "")
     if not step_no:
-        matched = _step_for_station(str(record.get("station_code") or ""))
+        matched = _step_for_station(str(record.get("device_code") or ""))
         step_no = matched[0] if matched else ""
     return {
         "test_no": record.get("test_no") or "",
         "id": record.get("id"),
         "barcode": record.get("barcode") or "",
-        "product_model": record.get("product_model") or "",
+        "component_code": record.get("component_code") or "",
         "component_code": record.get("component_code") or "",
         "process_code": record.get("process_code") or "",
         "step_no": step_no,
-        "station_code": record.get("station_code") or "",
+        "device_code": record.get("device_code") or "",
         "device_id": record.get("device_id") or "",
         "fixture_code": record.get("fixture_code") or "/",
-        "tray_code": record.get("tray_code") or "/",
+        "unit_no": record.get("unit_no") or "",
         "program_name": record.get("program_name") or "",
         "program_version": record.get("program_version") or "",
         "test_execute_time": record.get("test_execute_time") or "",
@@ -103,11 +103,10 @@ def filter_options() -> dict:
     records = report_details_store.list_records(limit=10000)
     products = {str(r.get("component_code") or "") for r in records}
     barcodes = {str(r.get("barcode") or "") for r in records}
-    traycodes = {str(r.get("tray_code") or "") for r in records}
     fixturecodes = {str(r.get("fixture_code") or "") for r in records}
-    stations = {str(r.get("station_code") or "") for r in records}
+    stations = {str(r.get("device_code") or "") for r in records}
     step_values = {str(r.get("step_no") or "") for r in records}
-    for values in (products, barcodes, traycodes, fixturecodes, stations, step_values):
+    for values in (products, barcodes, fixturecodes, stations, step_values):
         values.discard("")
     step_names = {
         str(row.get("step_no") or ""): str(row.get("step_name") or "")
@@ -119,13 +118,13 @@ def filter_options() -> dict:
     ]
     return {
         "component_codes": sorted(products), "barcodes": sorted(barcodes),
-        "tray_codes": sorted(traycodes), "fixture_codes": sorted(fixturecodes),
-        "station_codes": sorted(stations), "steps": steps,
+        "fixture_codes": sorted(fixturecodes),
+        "device_codes": sorted(stations), "steps": steps,
     }
 
 
 def query_reports(*, product: str | None = None, step_no: str | None = None,
-                  barcode: str | None = None, traycode: str | None = None,
+                  barcode: str | None = None,
                   fixturecode: str | None = None, result: str | None = None,
                   board_status: str | None = None, isfinalreport: str | None = None,
                   last_report_device: str | None = None, limit: int = 200) -> list[dict]:
@@ -136,8 +135,6 @@ def query_reports(*, product: str | None = None, step_no: str | None = None,
         if step_no and row["step_no"] != step_no:
             continue
         if product and row["component_code"] != product:
-            continue
-        if traycode and row["tray_code"] != traycode:
             continue
         if fixturecode and row["fixture_code"] != fixturecode:
             continue

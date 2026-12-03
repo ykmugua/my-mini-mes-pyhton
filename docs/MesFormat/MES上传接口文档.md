@@ -1,13 +1,13 @@
-# MES 测试结果上传接口协议 V1.3（定稿）
+# MES 测试结果上传接口协议 V1.4（定稿）
 
 |                    |                                    |
 | :----------------: | :---------------------------------: |
-|   **版本**   |                V1.3                |
+|   **版本**   |                V1.4                |
 |   **日期**   |             2026-11-18             |
 |   **状态**   |                定稿                |
 | **适用对象** | 测试机台客户端 / MES 服务端对接开发 |
 
-> **总览说明：** 请求体所有 string 字段禁止 null，空值统一用 `/` 代替；服务端按字符串原样接收，不做数字、布尔或时间解析。上传接口不再使用任何自定义请求头，业务幂等键由 `barcode + testexecutetime + station + testlongtime` 组成。
+> **总览说明：** 普通 string 字段空值用 `/` 代替；关键字段不允许用 `/` 绕过校验。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 枚举。上传接口不使用自定义请求头，业务幂等键由 `barcode + testexecutetime + devicecode + testlongtime` 组成。
 
 ---
 
@@ -22,7 +22,7 @@
   - [3.4 请求体示例](#34-请求体示例)
 - [4. 数据校验约定（客户端约束）](#4-数据校验约定客户端约束)
 - [5. 响应体](#5-响应体)
-  - [5.1 结构（四项）](#51-结构四项)
+  - [5.1 结构](#51-结构四项)
   - [5.2 字段定义](#52-字段定义)
   - [5.3 业务码码表（占位，以服务端最终为准）](#53-业务码码表占位以服务端最终为准)
   - [5.4 成功响应示例](#54-成功响应示例)
@@ -51,13 +51,14 @@
 
 - 仅使用标准 HTTP Header：`Content-Type: application/json; charset=UTF-8`。
 - 不再要求 `x-device-sn`、`x-timestamp`、`x-request-id`。
-- `station` 直接取请求体字段，作为测试工位/设备号。
-- 空字符串统一传 `/`，服务端保留该占位值；测试报告库历史数据的 `fixturecode` 统一补 `/`。
+- `devicecode` 直接取请求体字段，作为设备号；写入 `test_records.device_code`。
+- 协议不再携带 `traycode`；测试报告不保存载具字段，载具绑定和流转只由 Flow 模块维护。
+- 普通字段空字符串传 `/`；关键字段不允许 `/`。
 
 **业务幂等键：**
 
 ```text
-barcode + testexecutetime + station + testlongtime
+barcode + testexecutetime + devicecode + testlongtime
 ```
 
 客户端超时重试必须复用同一组值；服务端用该组合去重。
@@ -72,9 +73,9 @@ barcode + testexecutetime + station + testlongtime
 {
   "barcode": "string",
   "componentcode": "string",
-  "station": "string",
+  "devicecode": "string",
   "fixturecode": "string",
-  "traycode": "string",
+  "testunit": "string",
   "programname": "string",
   "programversion": "string",
   "testexecutetime": "string",
@@ -93,9 +94,9 @@ barcode + testexecutetime + station + testlongtime
 | ------------------- | :----: | :----------: | -------------------------------- | -------------------------------------------- |
 | `barcode`         | string | **是** | `71202011752609010004567V8083` | 产品条码（被测件唯一标识）                   |
 | `componentcode`   | string | **是** | `L120201091`                   | 型号码                                       |
-| `station`         | string | **是** | `39C0-L2-1F-DIP16-FCT01`       | 工位/测试站编号                              |
+| `devicecode`      | string | **是** | `39C0-L2-1F-DIP16-FCT01`       | 设备编号，写入 `test_records.device_code`     |
 | `fixturecode`     | string | **是** | `F1002`                        | 测试针床码；无值时传 `/`                     |
-| `traycode`        | string | **是** | `T02001`                       | 载具码；无值时传 `/`                         |
+| `testunit`        | string | **是** | `1`                            | 测试单元序号；写入 `test_records.unit_no`     |
 | `programname`     | string | **是** | `TEST-DUT-001`                 | 测试程序名称                                 |
 | `programversion`  | string | **是** | `V0.0.2`                       | 测试程序版本                                 |
 | `testexecutetime` | string | **是** | `2025/4/22 13:55:35.123`       | 测试开始时间，格式 `yyyy/M/d HH:mm:ss.SSS` |
@@ -122,9 +123,8 @@ barcode + testexecutetime + station + testlongtime
 
 ```json
 {
-  "station": "39C0-L2-1F-DIP16-FCT01",
+  "devicecode": "39C0-L2-1F-DIP16-FCT01",
   "componentcode": "L120201091",
-  "traycode": "T02001",
   "barcode": "71202011752609010004567V8083",
   "programname": "TEST-DUT-001",
   "programversion": "V0.0.2",
@@ -163,12 +163,12 @@ barcode + testexecutetime + station + testlongtime
 
 ## 4. 数据校验约定（客户端约束）
 
-1. **禁止 null：** 请求体所有 string 字段（含 `station`、`testexecutetime`、`barcode`、`result`、`testlongtime`、`programname`、`programversion` 及 `details` 内全部字段）禁止 null。
+1. **禁止 null：** 请求体所有 string 字段（含 `devicecode`、`testexecutetime`、`barcode`、`result`、`testlongtime`、`programname`、`programversion` 及 `details` 内全部字段）禁止 null。
 2. **空值用 `/`：** 无值时一律用 `/` 代替。
 3. **服务端不解析：** 服务端对上述字段均按字符串原样接收与存储，不解析为数字、布尔或时间。
 4. **details 非空：** `details` 数组不得为 null，至少包含 1 个明细对象。
-5. **判定责任在客户端：** 顶层 `result` 与明细 `TestResult` 由客户端判定生成，MES 不做二次校验；客户端应保证其为合法值（`PASS` / `FAIL`、`"true"` / `"false"`），异常时用 `/` 占位。
-6. **关键字段建议：** `barcode`、`station`、`testexecutetime` 为业务关键字段，客户端发送前应做非空校验，为空直接拦截报错，不建议用 `/` 兜底发送。
+5. **判定责任在客户端：** 顶层 `result` 与明细 `TestResult` 由客户端判定生成，MES 会校验枚举合法性；客户端应保证其为合法值（`PASS` / `FAIL`、`"true"` / `"false"`），异常时用 `/` 占位。
+6. **关键字段建议：** `barcode`、`devicecode`、`testexecutetime` 为业务关键字段，客户端发送前应做非空校验，为空直接拦截报错，不建议用 `/` 兜底发送。
 
 > **注意：** `/` 仅用于普通字段的空值占位；关键字段为空时必须拦截，不得兜底上报。
 
@@ -176,14 +176,14 @@ barcode + testexecutetime + station + testlongtime
 
 ## 5. 响应体
 
-### 5.1 结构（四项）
+### 5.1 结构
 
 ```json
 {
   "success": true,
   "message": "success",
   "code": 0,
-  "result": null
+  "data": null
 }
 ```
 
@@ -194,13 +194,13 @@ barcode + testexecutetime + station + testlongtime
 | `success` |        bool        | **是** | `true`    | 业务是否成功                                                                                                                                             |
 | `message` |       string       | **是** | `success` | 提示信息，失败时给出原因                                                                                                                                 |
 | `code`    |         int         | **是** | `0`       | 业务状态码（码表见 5.3）                                                                                                                                 |
-| `result`  | object（可为 null） | **是** | `null`    | 结果附加数据。字段类型为 object，允许 null，当前实际返回 null。将来若有结构化数据，返回 object，客户端需同时容忍 null 与 object 两种形态，并容忍未知字段 |
+| `data`    | object（可为 null） | **是** | `null`    | 结果附加数据。字段类型为 object，允许 null，当前实际返回 null。将来若有结构化数据，返回 object，客户端需同时容忍 null 与 object 两种形态，并容忍未知字段 |
 
-> **JSON Schema 语义：** `result` 仅允许 object 或 null，不允许 string / array / number / bool；客户端解析时必须同时容忍 null 与 object，并忽略未知字段。
+> **JSON Schema 语义：** `data` 仅允许 object 或 null，不允许 string / array / number / bool；客户端解析时必须同时容忍 null 与 object，并忽略未知字段。
 
 ### 5.3 业务码码表（占位，以服务端最终为准）
 
-|   code   | 含义                                         | 客户端是否重试 |
+| code | 含义                                         | 客户端是否重试 |
 | :-------: | -------------------------------------------- | :------------: |
 | `"200"` | 成功 | — |
 | `"400"` | 上传失败；参数错误、明细非法或服务端异常 | 否，修正数据后重传 |
@@ -274,7 +274,7 @@ flowchart TD
 | `code=4xxxx`             |      否      | 数据问题，修后重发        |
 | `code=409`（重复提交）   |      否      | 视为成功                  |
 
-- **业务幂等键：** `barcode + testexecutetime + station + testlongtime`，重试时保持不变。
+- **业务幂等键：** `barcode + testexecutetime + devicecode + testlongtime`，重试时保持不变。
 - 建议重试次数不超过 3 次，退避间隔 `1s / 2s / 3s`。
 
 > **注意：** 4xxxx 属于数据问题，重试不会改变结果；必须先修正数据再重新提交。
@@ -288,4 +288,4 @@ flowchart TD
 
 ---
 
-*来源说明：MES 测试结果上传接口协议 V1.3（定稿） | 2026-11-18*
+*来源说明：MES 测试结果上传接口协议 V1.4（定稿） | 2026-11-18*

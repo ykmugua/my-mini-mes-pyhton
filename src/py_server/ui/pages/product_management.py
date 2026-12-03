@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from . import registry_helpers as helpers
 from .constants import (
@@ -56,8 +58,8 @@ def _product_frame(
     """执行 product_frame。"""
     records = [
         {
-            "组件号": product["product_model"],
-            "组件名称": product.get("product_name", ""),
+            "组件号": product["component_code"],
+            "组件名称": product.get("component_name", ""),
             "启用": bool(product.get("enabled", True)),
             "备注": product.get("remark", ""),
         }
@@ -99,20 +101,20 @@ def _validate_products(
     products: list[dict[str, Any]] = []
     models: set[str] = set()
     for row in rows:
-        product_model = _text(row.get("组件号"))
-        product_name = _text(row.get("组件名称"))
+        component_code = _text(row.get("组件号"))
+        component_name = _text(row.get("组件名称"))
         remark = _text(row.get("备注"))
-        if not any((product_model, product_name, remark)):
+        if not any((component_code, component_name, remark)):
             continue
-        if not product_model:
+        if not component_code:
             return None, "组件号不能为空"
-        if product_model.casefold() in models:
+        if component_code.casefold() in models:
             return None, "组件号不能重复"
-        models.add(product_model.casefold())
+        models.add(component_code.casefold())
         products.append(
             {
-                "product_model": product_model,
-                "product_name": product_name,
+                "component_code": component_code,
+                "component_name": component_name,
                 "enabled": (
                 helpers.enabled_from_cell(row.get("启用"))
                 ),
@@ -125,7 +127,7 @@ def _validate_products(
 def _request_product_delete() -> None:
     """记录待删除组件号。"""
     helpers.request_delete(
-        PRODUCT_DELETE_CLICK_KEY, PENDING_PRODUCT_DELETE_KEY, "products", "product_model"
+        PRODUCT_DELETE_CLICK_KEY, PENDING_PRODUCT_DELETE_KEY, "components", "component_code"
     )
 
 
@@ -142,8 +144,8 @@ def _clear_pending_product_delete() -> None:
 def _confirm_delete_product(product: dict[str, Any]) -> None:
     """执行 confirm_delete_product。"""
     st.write(
-        f"确定删除组件 **{product['product_model']} - "
-        f"{product.get('product_name', '')}** 吗？"
+        f"确定删除组件 **{product['component_code']} - "
+        f"{product.get('component_name', '')}** 吗？"
     )
     st.caption("删除组件将同时删除其工序流程和设备分配。")
     with st.container(horizontal=True, horizontal_alignment="left"):
@@ -155,11 +157,11 @@ def _confirm_delete_product(product: dict[str, Any]) -> None:
             type="primary",
             key="confirm_delete_product",
         ):
-            model = str(product["product_model"])
-            st.session_state.products = [
+            model = str(product["component_code"])
+            st.session_state.components = [
                 item
-                for item in st.session_state.products
-                if item["product_model"] != model
+                for item in st.session_state.components
+                if item["component_code"] != model
             ]
             _clear_pending_product_delete()
             st.toast("组件已删除")
@@ -173,7 +175,7 @@ def render_page() -> None:
     steps: list[dict[str, Any]] = st.session_state.steps
     active_steps = enabled_steps(steps)
     devices: list[dict[str, Any]] = st.session_state.devices
-    products: list[dict[str, Any]] = st.session_state.products
+    products: list[dict[str, Any]] = st.session_state.get("components", [])
     trays: list[dict[str, Any]] = st.session_state.get("trays", [])
     product_trays: list[dict[str, Any]] = st.session_state.get("product_trays", [])
 
@@ -189,19 +191,19 @@ def render_page() -> None:
                 with st.form("product_create_form", clear_on_submit=False, border=False):
                     # 第一行：组件名称 + 组件号 + 从原有模板中新建
                     name_col, model_col, template_col = st.columns([1, 1, 1])
-                    product_name = name_col.text_input(
+                    component_name = name_col.text_input(
                         "组件名称",
-                        key="new_product_name",
+                        key="new_component_name",
                         placeholder="例如 电源模块",
                     )
-                    product_model = model_col.text_input(
+                    component_code = model_col.text_input(
                         "组件号",
-                        key="new_product_model",
+                        key="new_component_code",
                         placeholder="例如 P-1003",
                     )
                     source = template_col.selectbox(
                         "从原有模板中新建",
-                        options=[BLANK_TEMPLATE, *[str(p["product_model"]) for p in products]],
+                        options=[BLANK_TEMPLATE, *[str(p["component_code"]) for p in products]],
                         key="new_product_template",
                     )
                     # 第二行：备注 + 启用（下拉）
@@ -220,23 +222,23 @@ def render_page() -> None:
                 if submitted:
                     template_values = None
                     if source != BLANK_TEMPLATE:
-                        row = next(p for p in products if str(p["product_model"]) == source)
+                        row = next(p for p in products if str(p["component_code"]) == source)
                         template_values = _product_frame([row], include_delete=False).to_dict("records")[0]
                     filled = helpers.fill_missing_text_values({
-                        "组件号": product_model.strip(),
-                        "组件名称": product_name.strip(),
+                        "组件号": component_code.strip(),
+                        "组件名称": component_name.strip(),
                         "启用": helpers.enabled_from_text(enabled_text),
                         "备注": remark.strip(),
                     }, template_values)
                     if not filled["组件号"]:
                         st.error("组件号不能为空")
                         return
-                    if any(item["product_model"].casefold() == str(filled["组件号"]).casefold() for item in products):
+                    if any(item["component_code"].casefold() == str(filled["组件号"]).casefold() for item in products):
                         st.error("组件号不能重复")
                         return
                     proposed_products = [*products, {
-                        "product_model": filled["组件号"],
-                        "product_name": filled["组件名称"],
+                        "component_code": filled["组件号"],
+                        "component_name": filled["组件名称"],
                         "enabled": filled["启用"],
                         "remark": filled["备注"],
                     }]
@@ -247,7 +249,7 @@ def render_page() -> None:
                     if error:
                         st.error(error)
                     else:
-                        helpers.save_rows("products", validated or [], success_message)
+                        helpers.save_rows("components", validated or [], success_message)
 
 
     # -----------------------------------------------------------------------------
@@ -257,7 +259,7 @@ def render_page() -> None:
         st.subheader(COMPONENT_LIST_SECTION)
         edited_products: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(
+            display.dataframe(
                 _product_frame(products, include_delete=False),
                 column_config=_product_config(include_delete=False),
                 hide_index=True,
@@ -265,7 +267,7 @@ def render_page() -> None:
                 alt="组件列表",
             )
         else:
-            edited_products = st.data_editor(
+            edited_products = display.data_editor(
                 _product_frame(products, include_delete=True),
                 column_config=_product_config(include_delete=True),
                 hide_index=True,
@@ -294,15 +296,15 @@ def render_page() -> None:
             if error:
                 st.error(error)
             else:
-                helpers.save_rows("products", updated_products or [], "组件已保存")
+                helpers.save_rows("components", updated_products or [], "组件已保存")
 
-        pending_product_model = st.session_state.get(PENDING_PRODUCT_DELETE_KEY)
-        if pending_product_model is not None:
+        pending_component_code = st.session_state.get(PENDING_PRODUCT_DELETE_KEY)
+        if pending_component_code is not None:
             pending_product = next(
                 (
                     product
                     for product in products
-                    if product["product_model"] == pending_product_model
+                    if product["component_code"] == pending_component_code
                 ),
                 None,
             )

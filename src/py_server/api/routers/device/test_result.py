@@ -30,13 +30,17 @@ async def post_test_results_v1(
 ):
     """整单测试结果上报；按协议返回 {success,code,message,data} 信封。"""
     try:
+        body = payload.model_dump()
+        # 新协议字段名是 devicecode；application 内部继续沿用 station 语义。
+        body["station"] = body.pop("devicecode")
         data = upload_execute(
-            payload=payload.model_dump(),
+            payload=body,
             headers={},
             report_one=services.report_test_result,
         )
-    except UploadValidationError:
-        return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
+    except UploadValidationError as exc:
+        reason = str(exc) or "测试报告上传失败"
+        return JSONResponse(status_code=200, content=_envelope(False, reason, "400"))
     except UploadConflictError:
         return JSONResponse(status_code=200, content=_envelope(False, "测试报告上传失败", "400"))
     except Exception:

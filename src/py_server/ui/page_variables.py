@@ -5,6 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from . import display
+
 from . import client, common
 from .client import ApiError as ServiceError
 from .pages.constants import (
@@ -181,7 +183,7 @@ def _render_list(editable: bool) -> None:
         return
 
     if editable:
-        edited = st.data_editor(
+        edited = display.data_editor(
             _variable_frame(variables, include_delete=True),
             column_config=_variable_config(include_delete=True),
             disabled=["更新时间"],
@@ -191,7 +193,7 @@ def _render_list(editable: bool) -> None:
         if st.button(SAVE_VARIABLES_BUTTON, icon=":material/save:", type="primary", key="save_vars"):
             _apply_edits(edited, variables)
     else:
-        st.dataframe(
+        display.dataframe(
             _variable_frame(variables, include_delete=False),
             column_config=_variable_config(include_delete=False),
             hide_index=True, width="stretch", alt="变量列表",
@@ -225,13 +227,13 @@ def _render_device_logs() -> None:
     with tab_r:
         logs = client.variable_logs("read", 30)
         if logs:
-            st.dataframe(_log_frame(logs, "READ"), hide_index=True, width="stretch", alt="设备读取记录")
+            display.dataframe(_log_frame(logs, "READ"), hide_index=True, width="stretch", alt="设备读取记录")
         else:
             st.caption("暂无读取记录。")
     with tab_w:
         logs = client.variable_logs("write", 30)
         if logs:
-            st.dataframe(_log_frame(logs, "WRITE"), hide_index=True, width="stretch", alt="设备写入记录")
+            display.dataframe(_log_frame(logs, "WRITE"), hide_index=True, width="stretch", alt="设备写入记录")
         else:
             st.caption("暂无写入记录。")
 

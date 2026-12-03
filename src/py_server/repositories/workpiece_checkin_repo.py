@@ -30,7 +30,7 @@ def find_active_product(conn: Conn, barcode: str) -> dict | None:
         return None
     wp_data = _row_dict(wp)
     active = conn.execute(
-        select(eg.flow_active_products).where(eg.flow_active_products.c.workpiece_id == wp_data.get("id"))
+        select(eg.flow_active_components).where(eg.flow_active_components.c.workpiece_id == wp_data.get("id"))
     ).fetchone()
     if active is None:
         return None
@@ -42,28 +42,26 @@ def find_active_product(conn: Conn, barcode: str) -> dict | None:
     return {
         **wp_data,
         **active_data,
-        "componentcode": wp_data.get("product_model") or "",
+        "componentcode": wp_data.get("component_code") or "",
         "process_code": overview_data.get("process_code") or "",
         "current_step": overview_data.get("current_step") or "",
-        "traycode": active_data.get("tray_code") or "/",
+        "traycode": active_data.get("traycode") or "/",
         "tray_slot": active_data.get("tray_slot") or "",
     }
 
 
-def find_product_model(conn: Conn, barcode: str) -> str:
-    row = conn.execute(select(eg.flow_workpieces.c.product_model).where(eg.flow_workpieces.c.barcode == barcode)).fetchone()
+def find_component_code(conn: Conn, barcode: str) -> str:
+    row = conn.execute(select(eg.flow_workpieces.c.component_code).where(eg.flow_workpieces.c.barcode == barcode)).fetchone()
     return str(row[0] or "") if row is not None else ""
 
 
 def find_process_for_product(conn: Conn, componentcode: str) -> dict | None:
-    product = conn.execute(
-        select(eg.products).where(eg.products.c.product_model == componentcode, eg.products.c.enabled == 1)
+    row = conn.execute(
+        select(eg.processes)
+        .where(eg.processes.c.component_no == componentcode, eg.processes.c.enabled == 1)
+        .order_by(eg.processes.c.id, eg.processes.c.process_code)
+        .limit(1)
     ).fetchone()
-    product_data = _row_dict(product)
-    if product is None or not product_data.get("default_process_code"):
-        return None
-    code = product_data["default_process_code"]
-    row = conn.execute(select(eg.processes).where(eg.processes.c.process_code == code)).fetchone()
     return _row_dict(row) if row is not None else None
 
 
@@ -129,7 +127,7 @@ def find_step_resource(conn: Conn, process_code: str, step_no: str) -> dict | No
 
 
 def find_device(conn: Conn, station: str) -> dict | None:
-    row = conn.execute(select(eg.devices).where(eg.devices.c.device_id == station)).fetchone()
+    row = conn.execute(select(eg.devices).where(eg.devices.c.device_code == station)).fetchone()
     return _row_dict(row) if row is not None else None
 
 

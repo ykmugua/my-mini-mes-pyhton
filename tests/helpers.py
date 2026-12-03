@@ -41,7 +41,7 @@ def push_result(
     result: str = "PASS",
     program_version: str = "v1",
     sha256: str = SHA_A,
-    product: str | None = "P1",
+    product: str | None = "P-1001",
     measured_value: str | None = "1.0V",
     tested_at: str | None = None,
 ) -> dict:
@@ -50,12 +50,12 @@ def push_result(
     submitted_at = tested_at or db.utc_now_iso()
     payload = {
         "barcode": workpiece,
-        "componentcode": product or "P1",
-        "station": device_id,
+        "componentcode": product or "P-1001",
+        "devicecode": "TEST-01",
         "fixturecode": "/",
-        "traycode": "/",
-        "programname": "TEST-PROGRAM",
-        "programversion": program_version,
+        "testunit": "1",
+        "programname": "TEST_MAIN",
+        "programversion": "v1.2.0",
         "testexecutetime": _to_protocol_time(submitted_at),
         "testlongtime": "00:00:01.000",
         "result": result,

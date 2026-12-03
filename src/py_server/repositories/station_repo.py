@@ -33,7 +33,7 @@ def get_by_device(device_id: str, conn: Conn | None = None) -> dict | None:
     def _query(active: Conn) -> dict | None:
         rows = active.execute(
             select(engine.test_records)
-            .where(engine.test_records.c.station_code == device_id)
+            .where(engine.test_records.c.device_code == device_id)
             .order_by(engine.test_records.c.id.desc())
         ).fetchall()
         if not rows:
@@ -80,7 +80,7 @@ def list_fail_details(device_id: str, conn: Conn | None = None, limit: int = 50)
             select(engine.test_records, engine.test_record_details)
             .join(engine.test_record_details, engine.test_records.c.id == engine.test_record_details.c.record_id)
             .where(
-                engine.test_records.c.station_code == device_id,
+                engine.test_records.c.device_code == device_id,
                 engine.test_record_details.c.test_result == "false",
             )
             .order_by(engine.test_records.c.id.desc())

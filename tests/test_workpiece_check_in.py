@@ -43,7 +43,7 @@ def _seed_resources(client):
         for row in resources:
             if row["process_code"] == "PROC-001" and str(row["step_no"]) == "1":
                 row["needle_bed_models_json"] = '["NB-T01"]'
-                row["tray_models"] = "TM-A"
+                row["tray_models_json"] = '["TM-A"]'
         master_data_repo.replace_process_step_resources(conn, resources)
 
 

@@ -1,11 +1,11 @@
-"""前道设备规则仓储：新版字段 product_model。"""
+"""前道设备规则仓储：新版字段 component_code。"""
 
 from __future__ import annotations
 
 from sqlalchemy import delete, select
 
 from .. import engine
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import Conn, resolve_device_id, rows_to_dicts, with_read_conn
 
 u = engine.upstream_devices
 
@@ -18,8 +18,14 @@ def _as_dict(row) -> dict:
 def list_rules(conn: Conn | None = None) -> list[dict]:
     def _query(active: Conn) -> list[dict]:
         rows = rows_to_dicts(active.execute(select(u).order_by(u.c.id)).fetchall())
+        device_codes = {
+            row["id"]: row["device_code"]
+            for row in rows_to_dicts(active.execute(select(engine.devices)).fetchall())
+        }
         for row in rows:
-            row["product"] = row.get("product_model") or ""
+            row["product"] = row.get("component_code") or ""
+            row["device_code"] = device_codes.get(row.get("device_id"), "")
+            row["device_id"] = row["device_code"]
         return rows
     if conn is not None:
         return _query(conn)
@@ -31,8 +37,8 @@ def replace_rules(conn: Conn, cleaned: list[dict]) -> None:
     conn.execute(delete(u))
     for row in cleaned:
         conn.execute(u.insert().values(
-            product_model=row.get("product") or None,
-            device_id=row.get("device_id"),
+            component_code=row.get("product") or None,
+            device_id=resolve_device_id(conn, str(row.get("device_id") or ""))[0],
             upstream_device_id=row.get("upstream_device_id"),
             remark=row.get("remark") or "",
         ))
@@ -44,7 +50,7 @@ def upstream_devices(conn: Conn, product: str, device_id: str) -> list[str]:
     for row in rows:
         if str(row.get("device_id") or "") != device_id:
             continue
-        rule_product = str(row.get("product_model") or "")
+        rule_product = str(row.get("component_code") or "")
         if rule_product and rule_product != product:
             continue
         upstream = str(row.get("upstream_device_id") or "")
@@ -61,7 +67,7 @@ def has_trusted_pass(conn: Conn, *, workpiece: str, device_id: str, product: str
 
 def list_devices(conn: Conn | None = None) -> list[str]:
     def _query(active: Conn) -> list[str]:
-        devices = {str(row[0]) for row in active.execute(select(engine.devices.c.device_id)).fetchall() if row[0]}
+        devices = {str(row[0]) for row in active.execute(select(engine.devices.c.device_code)).fetchall() if row[0]}
         for row in list_rules(active):
             if row.get("device_id"):
                 devices.add(str(row["device_id"]))

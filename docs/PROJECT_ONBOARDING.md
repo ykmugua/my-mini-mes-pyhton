@@ -23,8 +23,8 @@
 | 数据库 | 作用 |
 | --- | --- |
 | `data/mes.db` | 主数据、工艺配置、程序绑定、变量、设备心跳 |
-| `data/ProductFlow.db` | `active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log` |
-| `data/TestReport.db` | 唯一测试报告库，按工序分表 `report_index_<step>` 与 `SN_<step>_<barcode>_<hash>` |
+| `data/统一库 data/mes.db` | `active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log` |
+| `data/统一库 data/mes.db` | 唯一测试报告库，按工序分表 `report_index_<step>` 与 `SN_<step>_<barcode>_<hash>` |
 
 最重要的边界：
 
@@ -78,7 +78,7 @@
 - 知道所有路径、地址、时区怎么配置；
 - 知道业务常量集中在哪；
 - 知道 SQLite 表结构定义在哪；
-- 分清 `mes.db` / `ProductFlow.db` / `TestReport.db` 的边界。
+- 分清 `mes.db` / `统一库 data/mes.db` / `统一库 data/mes.db` 的边界。
 
 关键函数/对象：
 
@@ -88,8 +88,8 @@
 | `config.py` | `ui_api_base()` / `api_public_base()` | UI 与设备访问 FastAPI 的地址 |
 | `engine.py` | `metadata` | MES 配置库表定义 |
 | `engine.py` | `get_engine()` | 获取 `mes.db` Engine |
-| `engine.py` | `get_details_engine()` | 获取 `TestReport.db` Engine |
-| `engine.py` | `get_product_flow_engine()` | 获取 `ProductFlow.db` Engine |
+| `engine.py` | `get_details_engine()` | 获取 `统一库 data/mes.db` Engine |
+| `engine.py` | `get_product_flow_engine()` | 获取 `统一库 data/mes.db` Engine |
 | `engine.py` | `init_schema()` | 创建缺失表，不修改已有表 |
 
 ---
@@ -138,7 +138,7 @@
 
 目标：
 
-- 看 V1.3 上报如何写多个表；
+- 看 V1.4 上报如何写多个表；
 - 看手动入站、托盘解绑、删除流转如何影响当前在制和流转历史；
 - 看解锁如何同时更新工件与 ProductFlow；
 - 看程序状态上报如何进入可信性判定。
@@ -147,7 +147,7 @@
 
 | 文件 | 函数 | 作用 |
 | --- | --- | --- |
-| `upload_test_result_v1.py` | `execute()` | V1.3 整单上报主流程：幂等、逐明细上报、写报告库、更新状态 |
+| `upload_test_result_v1.py` | `execute()` | V1.4 整单上报主流程：幂等、逐明细上报、写报告库、更新状态 |
 | `upload_test_result_v1.py` | `_parse_testexecutetime()` | 解析协议时间 |
 | `upload_test_result_v1.py` | `_duration_seconds()` | 解析测试用时 |
 | `station_workbench.py` | `manual_inbound()` | 手动入站：写 workpieces、ProductFlow、active_products |
@@ -238,7 +238,7 @@
 | --- | --- | --- |
 | `master_data_repo.py` | `snapshot()` / `replace_*()` | 主数据总览与整体替换 |
 | `binding_repo.py` | `record_pull()` / `insert_status_log()` / `list_pull_logs()` | 程序绑定与日志 |
-| `report_details_store.py` | `ensure_overview_table()` / `insert_details()` / `insert_overview()` | 写 TestReport.db |
+| `report_details_store.py` | `ensure_overview_table()` / `insert_details()` / `insert_overview()` | 写 统一库 data/mes.db |
 | `report_query_store.py` | `query_reports()` / `filter_options()` / `latest_traycodes()` | 报告查询聚合 |
 | `product_flow_store.py` | `create_inbound()` / `close_tray_flow()` / `list_flow()` | ProductFlow 当前态和历史 |
 | `active_product_repo.py` | `upsert()` / `list_active()` / `delete_tray()` | 当前在制产品表 |
@@ -273,7 +273,7 @@
 | `ui/client.py` | 唯一 HTTP 客户端；所有请求从这里发出 |
 | `ui/common.py` | 侧边栏、权限、错误提示、operator |
 | `tag_page.py` | 当前已绑定托盘列表与行内解绑按钮 |
-| `page_dashboard.py` | 测试数据看板；卡片数据从 TestReport.db 统计，状态从 station 接口来 |
+| `page_dashboard.py` | 测试数据看板；卡片数据从 统一库 data/mes.db 统计，状态从 station 接口来 |
 | `page_workbench.py` | 工位操作台：入站、当前托盘、解绑、产品解锁 |
 | `page_product_query.py` | 产品流转查询与测试报告查询 |
 | `pages/registration_hub.py` | 注册配置总入口 |
@@ -283,7 +283,7 @@
 
 ## 2. 跟一条完整链路读代码
 
-### 链路 A：设备 V1.3 上报
+### 链路 A：设备 V1.4 上报
 
 ```text
 POST /api/v1/test-results
@@ -292,7 +292,7 @@ POST /api/v1/test-results
        -> services.report_test_result()
        -> domain/trust：判断程序可信
        -> repository/report_repo.py：写 test_reports
-       -> repository/report_details_store.py：写 TestReport.db 的 report_index_<step> 和 SN 明细
+       -> repository/report_details_store.py：写 统一库 data/mes.db 的 report_index_<step> 和 SN 明细
        -> repository/product_flow_store.py：写 ProductFlow 当前态和历史
        -> repository/active_product_repo.py：同步当前在制表
        -> repository/station_repo.py：维护 station_summary / station_fail_detail
@@ -328,7 +328,7 @@ POST /api/ui/workbench/tray-unbind
 GET /api/ui/product/workpieces
   -> services.query_workpieces()
   -> product_query_repo.list_workpieces()
-       -> 主查 ProductFlow.db.workpieces
+       -> 主查 统一库 data/mes.db.workpieces
        -> 合并 ProductFlow 当前态字段
        -> 合并测试报告字段
 ```
@@ -358,8 +358,8 @@ GET /api/ui/product/workpieces
 建议按顺序做这几件事：
 
 1. 打开 Swagger，逐一请求 `/health`、`/api/program`、`/api/v1/test-results`、`/api/ui/master`；
-2. 在 Streamlit 页面完成一次手动入站，然后观察 `ProductFlow.db.active_products` 和 `ProductFlow.db.product_overview`；
-3. 用设备客户端上报一条 V1.3 数据，观察 `TestReport.db` 中 `report_index_<step>` 和 `SN_<step>_...`；
+2. 在 Streamlit 页面完成一次手动入站，然后观察 `统一库 data/mes.db.active_products` 和 `统一库 data/mes.db.product_overview`；
+3. 用设备客户端上报一条 V1.4 数据，观察 `统一库 data/mes.db` 中 `report_index_<step>` 和 `SN_<step>_...`；
 4. 做一次托盘解绑，确认历史新增“托盘解绑”、当前在制被删除；
 5. 跑一次 `pytest`，从失败用例反推业务约束；
 6. 最后再看 `domain/`，你会发现规则变得更好理解。

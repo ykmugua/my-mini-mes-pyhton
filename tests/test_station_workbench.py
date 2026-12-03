@@ -38,11 +38,11 @@ def _v1_result_payload(
     return {
         "barcode": barcode,
         "componentcode": "P-1001",
-        "station": station,
+        "devicecode": station,
         "fixturecode": "/",
-        "traycode": traycode,
-        "programname": "TEST-DUT-S3",
-        "programversion": "v1",
+        "testunit": "1",
+        "programname": "TEST_MAIN",
+        "programversion": "v1.2.0",
         "testexecutetime": "2026/11/21 16:20:00.000",
         "testlongtime": "00:00:01.000",
         "result": result,
@@ -265,7 +265,7 @@ def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
     from py_server.repositories import product_flow_store
 
     history = product_flow_store.list_flow(barcodes[0])
-    assert any(row["device_id"] == "托盘解绑" for row in history)
+    assert any(row["note"] == "手动入站（操作员：工位测试员）" for row in history)
 
     reused = client.post(
         "/api/ui/workbench/inbound",
@@ -420,12 +420,12 @@ def test_workbench_page_scans_tray_and_auto_submits(client, workbench_seeded):
         "载具解绑",
         "工件解锁",
     ]
-    assert at.selectbox(key="workbench_product_model").value is None
+    assert at.selectbox(key="workbench_component_code").value is None
     assert at.selectbox(key="workbench_process_step").disabled
     assert at.number_input(key="workbench_barcode_columns").value == 2
     at.number_input(key="workbench_barcode_columns").set_value(3).run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    at.selectbox(key="workbench_product_model").select("P-1001").run()
+    at.selectbox(key="workbench_component_code").select("P-1001").run()
     assert not at.exception, [str(item.value) for item in at.exception]
     assert at.selectbox(key="workbench_inbound_process").value == "PROC-001 · 标准电源板工艺"
     assert not at.exception, [str(item.value) for item in at.exception]
@@ -471,7 +471,7 @@ def test_workbench_page_scans_tray_and_auto_submits(client, workbench_seeded):
     at.session_state["workbench_tabs"] = "工件入站"
     at.run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    assert at.selectbox(key="workbench_product_model").value == "P-1001"
+    assert at.selectbox(key="workbench_component_code").value == "P-1001"
     assert at.selectbox(key="workbench_process_step").value == "1 · S1"
     assert at.number_input(key="workbench_barcode_columns").value == 3
     assert at.text_input(key="workbench_inbound_tray_input").value == "T02001"
@@ -537,7 +537,7 @@ def test_workbench_page_is_read_only(workbench_seeded):
     at.session_state["mes_role"] = "只读"
     at.run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    at.selectbox(key="workbench_product_model").select("P-1001").run()
+    at.selectbox(key="workbench_component_code").select("P-1001").run()
     at.selectbox(key="workbench_inbound_process").select("PROC-001 · 标准电源板工艺").run()
     at.selectbox(key="workbench_process_step").select("1 · S1").run()
     assert at.text_input(key="workbench_inbound_tray_input").disabled
@@ -549,7 +549,7 @@ def test_rescan_same_tray_resets_submitted_batch(client, workbench_seeded):
         default_timeout=90,
     ).run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    at.selectbox(key="workbench_product_model").select("P-1001").run()
+    at.selectbox(key="workbench_component_code").select("P-1001").run()
     at.selectbox(key="workbench_inbound_process").select("PROC-001 · 标准电源板工艺").run()
     at.selectbox(key="workbench_process_step").select("1 · S1").run()
     at.session_state["workbench_inbound_active_tray"] = "T02001"

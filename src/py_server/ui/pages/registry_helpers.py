@@ -17,6 +17,7 @@ from typing import Any, Callable
 import pandas as pd
 import streamlit as st
 
+
 from . import _common as master
 from .constants import (
     BLANK_TEMPLATE,

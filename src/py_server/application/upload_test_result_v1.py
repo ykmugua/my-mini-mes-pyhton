@@ -9,8 +9,10 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+from sqlalchemy import select
+
 from .. import config, db, engine as eg
-from ..constants import is_missing_traycode
+from ..constants import MISSING_TRAYCODE, is_missing_traycode
 from ..constants import (
     BOARD_FINAL,
     BOARD_LOCK,
@@ -77,6 +79,16 @@ def execute(
     station = payload["station"].strip()
     runtime_state.clear_testing(station)
     fixturecode = str(payload.get("fixturecode") or "/").strip() or "/"
+    testunit_raw = str(payload.get("testunit") or "").strip()
+    if testunit_raw == "/":
+        testunit = None
+    else:
+        try:
+            testunit = int(testunit_raw) if testunit_raw else None
+        except ValueError as exc:
+            raise UploadValidationError(f"testunit 不合法：{testunit_raw}") from exc
+        if testunit is not None and testunit <= 0:
+            raise UploadValidationError(f"testunit 必须为正整数或 /：{testunit_raw}")
     request_id = "|".join([
         barcode,
         payload["testexecutetime"].strip(),
@@ -114,6 +126,49 @@ def execute(
             "duplicate": True,
         }
 
+    # 严格解析：业务编号必须能反查到内部代理键；查不到直接失败，不自动建档。
+    with with_conn() as conn:
+        component = conn.execute(
+            select(eg.components.c.id).where(eg.components.c.component_code == payload["componentcode"])
+        ).fetchone()
+        if component is None:
+            raise UploadValidationError(f"componentcode 未注册：{payload['componentcode']}")
+
+        device = conn.execute(
+            select(eg.devices.c.id).where(eg.devices.c.device_code == station)
+        ).fetchone()
+        if device is None:
+            raise UploadValidationError(f"devicecode 未注册：{station}")
+
+        needle_bed = None
+        if fixturecode != "/":
+            needle_bed = conn.execute(
+                select(eg.needle_beds.c.id).where(eg.needle_beds.c.needle_bed_code == fixturecode)
+            ).fetchone()
+            if needle_bed is None:
+                raise UploadValidationError(f"fixturecode 未注册：{fixturecode}")
+
+        program = conn.execute(
+            select(eg.programs).where(eg.programs.c.program_name == payload["programname"])
+        ).fetchone()
+        if program is None:
+            raise UploadValidationError(f"programname 未注册：{payload['programname']}")
+        program_version = conn.execute(
+            select(eg.program_versions.c.id).where(
+                eg.program_versions.c.program_id == program["program_id"],
+                eg.program_versions.c.program_version == payload["programversion"],
+            )
+        ).fetchone()
+        if program_version is None:
+            raise UploadValidationError(
+                f"programversion 未注册：{payload['programname']} {payload['programversion']}"
+            )
+
+    resolved_component_id = int(component["id"])
+    resolved_device_id = int(device["id"])
+    resolved_needle_bed_id = int(needle_bed["id"]) if needle_bed is not None else None
+    resolved_program_version_id = int(program_version["id"])
+
     device_id = station
     duration = _duration_seconds(payload["testlongtime"])
     now_ts = int(time.time())
@@ -145,6 +200,8 @@ def execute(
             process_code = str((process or {}).get("process_code") or "")
         if not current_step and process_code:
             current_step = workpiece_checkin_repo.find_first_step(flow_conn, process_code)
+    # V1.4 上传协议不再携带 traycode；当前托盘只以 Flow 在制记录为准。
+    traycode = str((active or {}).get("traycode") or (active or {}).get("traycode") or MISSING_TRAYCODE)
     step_no = str(step_info["step_no"]) if step_info else ""
     if not step_no:
         step_no = current_step
@@ -165,7 +222,7 @@ def execute(
             # /api/program/status 上报的指纹，避免“只有版本没有校验和”被误判为不可信。
             program_version=None,
             program_sha256=None,
-            product=None,
+            product=payload["componentcode"],
             tested_at=_parse_testexecutetime(payload["testexecutetime"]).isoformat(),
         )
 
@@ -174,8 +231,13 @@ def execute(
         "request_id": request_id,
         "barcode": barcode,
         "componentcode": payload["componentcode"],
+        "component_id": resolved_component_id,
         "station": station,
+        "device_id": resolved_device_id,
         "fixturecode": fixturecode,
+        "needle_bed_id": resolved_needle_bed_id,
+        "program_version_id": resolved_program_version_id,
+        "testunit": testunit,
         "programname": payload["programname"],
         "programversion": payload["programversion"],
         "testexecutetime": payload["testexecutetime"],
@@ -184,7 +246,7 @@ def execute(
         "isfinalreport": is_final_report,
         "step_no": step_no,
         "process_code": process_code,
-        "traycode": str(payload.get("traycode") or "/"),
+        "traycode": traycode,
         "created_at": db.utc_now_iso(),
     }
     detail_rows = [
@@ -274,7 +336,8 @@ def execute(
         active_product_repo.upsert({
             "barcode": barcode,
             "componentcode": payload["componentcode"],
-            "traycode": str(payload.get("traycode") or ""),
+        "component_id": resolved_component_id,
+            "traycode": traycode,
             "tray_slot": str((active or {}).get("tray_slot") or "/"),
             "board_status": board_status,
             "process_code": str((active or {}).get("process_code") or ""),

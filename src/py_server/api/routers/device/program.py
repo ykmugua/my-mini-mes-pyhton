@@ -34,22 +34,21 @@ def get_program(
     device_id: str = Query(..., min_length=1),
     product: str | None = Query(default=None),
 ) -> dict:
-    """获取program。"""
-    binding = services.record_program_pull(device_id, product)
+    """新版设计已移除设备程序绑定；该接口只保留兼容空响应。"""
     return {
-        "device_id": binding["device_id"],
-        "product": binding["product"],
-        "program_version": binding["program_version"],
-        "download_url": binding["download_url"],
-        "sha256": binding["sha256"],
-        "last_pull_at": binding["last_pull_at"],
+        "device_id": device_id,
+        "product": product or "",
+        "program_version": "",
+        "download_url": "",
+        "sha256": "",
+        "last_pull_at": db.utc_now_iso(),
         "server_time": db.utc_now_iso(),
     }
 
 
 @router.post("/api/program/status")
 def post_program_status(payload: ProgramStatusIn) -> dict:
-    """执行 post_program_status。"""
+    """新版设计不保存程序状态上报；仅返回兼容的成功响应。"""
     return services.report_program_status(
         device_id=payload.device_id,
         product=payload.product,

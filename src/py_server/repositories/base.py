@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterator
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 
 from .. import engine
@@ -169,3 +169,42 @@ def dialect_insert(table):
     if name == "postgresql":
         return postgresql.insert(table)
     return sqlite.insert(table)
+
+
+def resolve_device_id(conn: Conn, device_code: str, *, create: bool = True) -> tuple[int, bool]:
+    """把外部设备编号解析为 devices.id，必要时自动建档。"""
+    code = str(device_code or "").strip()
+    if not code:
+        raise ValueError("设备编号不能为空")
+    row = conn.execute(
+        select(engine.devices.c.id).where(engine.devices.c.device_code == code)
+    ).fetchone()
+    if row is not None:
+        return int(row["id"]), False
+    if not create:
+        raise KeyError(code)
+    conn.execute(engine.devices.insert().values(
+        device_code=code,
+        device_name=code,
+        device_model="",
+        enabled=1,
+        remark="",
+    ))
+    row = conn.execute(
+        select(engine.devices.c.id).where(engine.devices.c.device_code == code)
+    ).fetchone()
+    if row is None:
+        raise RuntimeError("设备建档失败")
+    return int(row["id"]), True
+
+
+def resolve_device_code(conn: Conn, device_id: int | str) -> str:
+    """把内部设备 ID 转回外部设备编号；找不到时返回原值字符串。"""
+    try:
+        internal_id = int(device_id)
+    except (TypeError, ValueError):
+        return str(device_id or "")
+    row = conn.execute(
+        select(engine.devices.c.device_code).where(engine.devices.c.id == internal_id)
+    ).fetchone()
+    return str(row["device_code"]) if row is not None else str(internal_id)

@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from ._mock_program_data import enabled_steps
 from .constants import (
@@ -100,7 +102,7 @@ def render_page() -> None:
     processes: list[dict[str, Any]] = st.session_state.get("processes", [])
     routes: list[dict[str, Any]] = st.session_state.get("process_routes", [])
     resources: list[dict[str, Any]] = st.session_state.get("process_step_resources", [])
-    products: list[dict[str, Any]] = st.session_state.get("products", [])
+    products: list[dict[str, Any]] = st.session_state.get("components", [])
     steps: list[dict[str, Any]] = st.session_state.steps
     active_steps = enabled_steps(steps)
     programs: list[dict[str, Any]] = st.session_state.get("programs", [])
@@ -111,7 +113,7 @@ def render_page() -> None:
     device_models = sorted({str(d.get("device_model", "")) for d in devices if d.get("device_model")})
     tray_models = sorted({str(t.get("tray_model", "")) for t in trays if t.get("tray_model")})
     step_nos = [str(s["step_no"]) for s in active_steps]
-    component_options = [""] + [str(q["product_model"]) for q in products]
+    component_options = [""] + [str(q["component_code"]) for q in products]
 
     st.title(PAGE_TITLE_PROCESS_CONFIG)
 
@@ -211,10 +213,10 @@ def render_page() -> None:
         }
         edited: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(frame.drop(columns=["删除"]), column_config=config, hide_index=True,
+            display.dataframe(frame.drop(columns=["删除"]), column_config=config, hide_index=True,
                          width="stretch", alt="工艺列表")
         else:
-            edited = st.data_editor(
+            edited = display.data_editor(
                 frame, column_config=config, hide_index=True, num_rows="fixed",
                 width="stretch", alt="工艺列表编辑器", key="process_editor",
                 on_change=_on_process_editor_change,
@@ -283,7 +285,7 @@ def render_page() -> None:
                 "删除": "删除",
             } for r in sorted(cur_routes, key=lambda x: int(x.get("sequence_no") or 0))],
                 columns=["顺序号", "工序", "删除"])
-            edited_routes = st.data_editor(
+            edited_routes = display.data_editor(
                 route_frame, hide_index=True, num_rows="dynamic", width="stretch",
                 alt="工艺路线编辑器", key=f"route_editor_{selected}",
                 column_config={
@@ -344,7 +346,7 @@ def render_page() -> None:
                 "转运载具型号": _split(res_by_step.get(str(r["step_no"]), {}).get("tray_models", "")),
                 "删除": "删除",
             } for r in cur_routes], columns=["工序", "程序", "可执行设备型号", "测试针床型号", "转运载具型号", "删除"])
-            edited_res = st.data_editor(
+            edited_res = display.data_editor(
                 resource_frame, hide_index=True, num_rows="fixed", width="stretch",
                 alt="工序资源编辑器", key=f"res_editor_{selected}",
                 column_config={

@@ -49,37 +49,31 @@ def client(isolated):
 
 @pytest.fixture()
 def bench(isolated):
-    """三台设备、同一个产品、前道关系 D1 -> D2 -> D3，程序全部可信。"""
-    from py_server import services
+    """演示主数据 + 前道关系 TEST-01 -> TEST-02 -> TEST-03。"""
+    from py_server import seed, services
 
-    bindings = [
-        {
-            "device_id": device,
-            "product_model": "P1",
-            "program_id": "P1",
-            "product": "P1",
-            "program_version": "v1",
-            "download_url": f"http://testserver/programs/{device}.bin",
-            "sha256": SHA_A,
-        }
-        for device in ("D1", "D2", "D3")
-    ]
-    services.replace_bindings(bindings)
-    for device in ("D1", "D2", "D3"):
-        services.report_program_status(
-            device_id=device,
-            product="P1",
-            reported_version="v1",
-            reported_sha256=SHA_A,
-            sha256_ok=True,
-        )
+    seed.seed(reset=True, with_demo=False)
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+    with with_conn() as conn:
+        conn.execute(text("DELETE FROM variable_logs"))
+        conn.execute(text("DELETE FROM variables"))
     services.replace_upstream_rules(
         [
-            {"product": "", "device_id": "D2", "upstream_device_id": "D1"},
-            {"product": "", "device_id": "D3", "upstream_device_id": "D2"},
+            {"product": "", "device_id": "TEST-02", "upstream_device_id": "TEST-01"},
+            {"product": "", "device_id": "TEST-03", "upstream_device_id": "TEST-02"},
         ]
     )
-    return {"sha": SHA_A, "sha_b": SHA_B, "bindings": bindings}
+    return {"sha": SHA_A, "sha_b": SHA_B, "devices": ("TEST-01", "TEST-02", "TEST-03")}
+
+
+@pytest.fixture()
+def seeded_master(isolated):
+    """只写入主数据，不写入演示业务数据。"""
+    from py_server import seed
+
+    seed.seed(reset=True, with_demo=False)
+    return isolated
 
 
 @pytest.fixture()

@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from .. import display
+
 from . import _common as master
 from . import registry_helpers as helpers
 from .constants import (
@@ -218,13 +220,13 @@ def render_page() -> None:
         st.subheader(TRAY_LIST_SECTION)
         edited: pd.DataFrame | None = None
         if read_only:
-            st.dataframe(
+            display.dataframe(
                 _tray_frame(trays, include_delete=False),
                 column_config=_tray_config(include_delete=False),
                 hide_index=True, width="stretch", alt="载具列表",
             )
         else:
-            edited = st.data_editor(
+            edited = display.data_editor(
                 _tray_frame(trays, include_delete=True),
                 column_config=_tray_config(include_delete=True),
                 hide_index=True, num_rows="fixed", width="stretch",

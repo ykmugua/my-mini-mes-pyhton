@@ -5,6 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from . import display
+
 from . import client
 from .client import ApiError as ServiceError
 from . import common
@@ -46,7 +48,7 @@ def _render_locked(locked: list[dict]) -> dict | None:
     if not locked:
         st.success("当前没有锁定工件。")
         return None
-    event = st.dataframe(
+    event = display.dataframe(
         _locked_frame(locked),
         hide_index=True,
         width="stretch",
@@ -188,7 +190,7 @@ def _render_unlock_logs() -> None:
                 for item in logs
             ]
         )
-        st.dataframe(frame, hide_index=True, width="stretch", alt="放行判定数据")
+        display.dataframe(frame, hide_index=True, width="stretch", alt="放行判定数据")
 
 
 def _cell(value) -> str:
@@ -222,7 +224,7 @@ def _render_upstream_rules() -> None:
         ],
         columns=["产品型号", "设备标识", "前道设备标识"],
     )
-    edited = st.data_editor(
+    edited = display.data_editor(
         frame,
         alt="前道规则编辑表",
         key="upstream_editor",

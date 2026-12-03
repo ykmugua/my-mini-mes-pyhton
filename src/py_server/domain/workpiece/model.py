@@ -52,8 +52,8 @@ class Workpiece:
         data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
         if "workpiece" not in data and "barcode" in data:
             data["workpiece"] = data.get("barcode")
-        if "product" not in data and "product_model" in data:
-            data["product"] = data.get("product_model")
+        if "product" not in data and "component_code" in data:
+            data["product"] = data.get("component_code")
         if "lock_device" not in data and "lock_device_id" in data:
             data["lock_device"] = data.get("lock_device_id")
         if "status" not in data and "workpiece_status" in data:

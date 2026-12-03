@@ -1,4 +1,4 @@
-"""MES 测试结果上传接口 V1.3 的请求/响应模型（字符串原样接收）。"""
+"""MES 测试结果上传接口 V1.4 的请求/响应模型（字符串原样接收）。"""
 
 from __future__ import annotations
 
@@ -22,15 +22,15 @@ class TestDetailIn(BaseModel):
 
 
 class TestResultUploadIn(BaseModel):
-    """整单上报：station/componentcode/barcode/..."""
+    """整单上报：devicecode/componentcode/barcode/..."""
 
     model_config = ConfigDict(populate_by_name=True)
 
     barcode: str = Field(min_length=1)
     componentcode: str = Field(min_length=1)
-    station: str = Field(min_length=1)
+    devicecode: str = Field(min_length=1)
     fixturecode: str = Field(min_length=1)
-    traycode: str = Field(min_length=1)
+    testunit: str = Field(min_length=1)
     programname: str = Field(min_length=1)
     programversion: str = Field(min_length=1)
     testexecutetime: str = Field(min_length=1)

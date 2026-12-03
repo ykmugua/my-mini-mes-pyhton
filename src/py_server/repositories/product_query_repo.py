@@ -42,10 +42,10 @@ def test_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
     return report_details_store.list_reports(workpiece, conn=conn)
 
 
-def product_route(product_model: str, conn: Conn | None = None) -> list[dict]:
+def product_route(component_code: str, conn: Conn | None = None) -> list[dict]:
     def _query(active: Conn) -> list[dict]:
         rows = rows_to_dicts(active.execute(
-            select(eg.process_routes).where(eg.process_routes.c.process_code == product_model)
+            select(eg.process_routes).where(eg.process_routes.c.process_code == component_code)
             .order_by(eg.process_routes.c.sequence_no)
         ).fetchall())
         return list(rows)
@@ -55,9 +55,9 @@ def product_route(product_model: str, conn: Conn | None = None) -> list[dict]:
         return _query(own)
 
 
-def product_info(product_model: str, conn: Conn | None = None) -> dict | None:
+def product_info(component_code: str, conn: Conn | None = None) -> dict | None:
     def _query(active: Conn) -> dict | None:
-        row = active.execute(select(eg.products).where(eg.products.c.product_model == product_model)).fetchone()
+        row = active.execute(select(eg.components).where(eg.components.c.component_code == component_code)).fetchone()
         return dict(row._mapping) if row is not None else None
     if conn is not None:
         return _query(conn)
@@ -71,7 +71,7 @@ def unlock_history(workpiece: str, conn: Conn | None = None) -> list[dict]:
 
 def distinct_products(conn: Conn | None = None) -> list[str]:
     def _query(active: Conn) -> list[str]:
-        rows = active.execute(select(eg.products.c.product_model).where(eg.products.c.enabled == 1)).fetchall()
+        rows = active.execute(select(eg.components.c.component_code).where(eg.components.c.enabled == 1)).fetchall()
         return [str(row[0]) for row in rows if row[0]]
     if conn is not None:
         return _query(conn)

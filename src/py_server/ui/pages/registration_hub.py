@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+
 from . import device_registration, needle_bed_registration, product_management, program, step_registration, tray_registration
 
 TAB_KEY = "registration_hub_tabs"

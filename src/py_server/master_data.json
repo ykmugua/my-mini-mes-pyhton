@@ -156,18 +156,16 @@
     }
   ],
   "needle_beds": [],
-  "products": [
+  "components": [
     {
-      "product_model": "LITE",
-      "product_name": "ADCU-LITE",
-      "default_process_code": "",
+      "component_code": "LITE",
+      "component_name": "ADCU-LITE",
       "remark": "智驾单元的LITE型号",
       "enabled": 1
     },
     {
-      "product_model": "MAX",
-      "product_name": "ADCU-MAX",
-      "default_process_code": "MAX-TEST",
+      "component_code": "MAX",
+      "component_name": "ADCU-MAX",
       "remark": "智驾单元的MAX型号",
       "enabled": 1
     }
@@ -202,16 +200,24 @@
       "process_code": "MAX-TEST",
       "step_no": "1",
       "program_name": "ICT_Program",
-      "device_models_json": ["ICT"],
-      "tray_models_json": ["16-Tray"],
+      "device_models_json": [
+        "ICT"
+      ],
+      "tray_models_json": [
+        "16-Tray"
+      ],
       "needle_bed_models_json": []
     },
     {
       "process_code": "MAX-TEST",
       "step_no": "2",
       "program_name": "FCT_Program",
-      "device_models_json": ["FCT"],
-      "tray_models_json": ["16-Tray"],
+      "device_models_json": [
+        "FCT"
+      ],
+      "tray_models_json": [
+        "16-Tray"
+      ],
       "needle_bed_models_json": []
     }
   ]

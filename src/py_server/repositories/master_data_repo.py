@@ -115,43 +115,39 @@ def list_devices(conn: Conn | None = None) -> list[dict]:
         with with_read_conn() as c:
             return list_devices(c)
     rows = _rows(conn, eg.devices, eg.devices.c.id)
-    stations = {row["id"]: row["station_code"] for row in _rows(conn, eg.stations)}
     for row in rows:
         row["enabled"] = bool(row.get("enabled"))
-        row["station_id"] = row.get("station_id")
-        row["station_code"] = stations.get(row.get("station_id"), "")
+        row["device_id"] = row.get("device_code") or ""
     return rows
 
 
 def replace_devices(conn: Conn, rows: list[dict]) -> None:
     cleaned = []
-    station_ids = {row["station_code"]: row["id"] for row in _rows(conn, eg.stations)}
     for row in rows:
         cleaned.append({
-            "device_id": row.get("device_id"),
-            "device_name": row.get("device_name") or row.get("device_id"),
+            "device_code": row.get("device_id") or row.get("device_code"),
+            "device_name": row.get("device_name") or row.get("device_id") or row.get("device_code"),
             "device_model": row.get("device_model") or "",
-            "station_id": station_ids.get(row.get("station_code")) if row.get("station_code") else None,
             "enabled": int(bool(row.get("enabled", True))),
             "remark": row.get("remark") or "",
         })
     # 新版表启用外键；设备可能被程序/心跳/流转历史引用，按业务“停用旧设备”处理。
-    keep = {str(row.get("device_id") or "") for row in cleaned}
+    keep = {str(row.get("device_code") or "") for row in cleaned}
     for existing in _rows(conn, eg.devices, eg.devices.c.id):
-        if str(existing.get("device_id") or "") not in keep:
+        if str(existing.get("device_code") or "") not in keep:
             conn.execute(eg.devices.update()
-                         .where(eg.devices.c.device_id == existing["device_id"])
+                         .where(eg.devices.c.device_code == existing["device_code"])
                          .values(enabled=0))
     for row in cleaned:
         exists = conn.execute(
-            select(eg.devices.c.id).where(eg.devices.c.device_id == row["device_id"])
+            select(eg.devices.c.id).where(eg.devices.c.device_code == row["device_code"])
         ).fetchone()
         if exists is None:
             conn.execute(eg.devices.insert().values(**row))
         else:
             conn.execute(eg.devices.update()
-                         .where(eg.devices.c.device_id == row["device_id"])
-                         .values(**{k: v for k, v in row.items() if k != "device_id"}))
+                         .where(eg.devices.c.device_code == row["device_code"])
+                         .values(**{k: v for k, v in row.items() if k != "device_code"}))
 
 
 # --- trays ---
@@ -325,7 +321,7 @@ def delete_program_version_by_version_id(conn: Conn, version_id: int) -> dict | 
 
 
 def _version_is_referenced(conn: Conn, version_id: int) -> bool:
-    for table in (eg.program_bindings, eg.program_pull_logs, eg.test_records):
+    for table in (eg.process_step_resources, eg.test_records):
         if conn.execute(
             select(table.c.id).where(table.c.program_version_id == version_id).limit(1)
         ).fetchone() is not None:
@@ -339,7 +335,7 @@ def _program_is_referenced(conn: Conn, program_id: str) -> bool:
             return True
     return conn.execute(
         select(eg.process_step_resources.c.id)
-        .where(eg.process_step_resources.c.program_id == program_id)
+        .where(eg.process_step_resources.c.program_version_id.in_(select(eg.program_versions.c.id).where(eg.program_versions.c.program_id == program_id)))
         .limit(1)
     ).fetchone() is not None
 
@@ -360,52 +356,45 @@ def _disable_or_delete_program(conn: Conn, program_id: str) -> dict:
 
 
 # --- processes/routes/resources/products ---
+
+def _id_by_code(conn: Conn, table, code_col: str, code: str) -> int | None:
+    if not code:
+        return None
+    row = conn.execute(select(table.c.id).where(table.c[code_col] == code)).fetchone()
+    return int(row[0]) if row is not None else None
+
 def list_products(conn: Conn | None = None) -> list[dict]:
     if conn is None:
         with with_read_conn() as c:
             return list_products(c)
-    rows = _rows(conn, eg.products, eg.products.c.id)
+    rows = _rows(conn, eg.components, eg.components.c.id)
     return _bool_rows(rows)
 
 
 def replace_products(conn: Conn, rows: list[dict]) -> None:
-    keep = {str(row.get("product_model") or "") for row in rows}
-    for existing in _rows(conn, eg.products, eg.products.c.id):
-        if str(existing.get("product_model") or "") not in keep:
-            conn.execute(eg.products.update()
-                         .where(eg.products.c.product_model == existing["product_model"])
+    keep = {str(row.get("component_code") or "") for row in rows}
+    for existing in _rows(conn, eg.components, eg.components.c.id):
+        if str(existing.get("component_code") or "") not in keep:
+            conn.execute(eg.components.update()
+                         .where(eg.components.c.component_code == existing["component_code"])
                          .values(enabled=0))
     for row in rows:
         values = {
-            "product_name": row.get("product_name") or row.get("product_model") or "",
-            "default_process_code": row.get("default_process_code"),
+            "component_name": row.get("component_name") or row.get("component_code") or "",
             "remark": row.get("remark") or "",
             "enabled": int(bool(row.get("enabled", True))),
             "created_at": row.get("created_at") or "",
             "updated_at": row.get("updated_at") or "",
         }
-        exists = conn.execute(select(eg.products.c.id)
-                              .where(eg.products.c.product_model == row.get("product_model"))
+        exists = conn.execute(select(eg.components.c.id)
+                              .where(eg.components.c.component_code == row.get("component_code"))
                               ).fetchone()
         if exists is None:
-            conn.execute(eg.products.insert().values(product_model=row.get("product_model"), **values))
+            conn.execute(eg.components.insert().values(component_code=row.get("component_code"), **values))
         else:
-            conn.execute(eg.products.update()
-                         .where(eg.products.c.product_model == row.get("product_model"))
+            conn.execute(eg.components.update()
+                         .where(eg.components.c.component_code == row.get("component_code"))
                          .values(**values))
-        default_process = row.get("default_process_code")
-        if not default_process:
-            match = conn.execute(
-                select(eg.processes.c.process_code)
-                .where(eg.processes.c.component_no == row.get("product_model"))
-                .order_by(eg.processes.c.id)
-                .limit(1)
-            ).fetchone()
-            default_process = str(match[0]) if match is not None else None
-        if default_process:
-            conn.execute(eg.products.update()
-                         .where(eg.products.c.product_model == row.get("product_model"))
-                         .values(default_process_code=default_process))
 
 
 def list_processes(conn: Conn | None = None) -> list[dict]:
@@ -462,10 +451,14 @@ def replace_process_routes(conn: Conn, rows: list[dict]) -> None:
         sequence_no = int(row.get("sequence_no") or 0)
         if not sequence_no and str(row.get("step_no") or "").isdigit():
             sequence_no = int(row["step_no"])
+        process_code = str(row.get("process_code") or "")
+        step_no = str(row.get("step_no") or "")
         conn.execute(eg.process_routes.insert().values(
-            process_code=row.get("process_code"),
+            process_id=_id_by_code(conn, eg.processes, "process_code", process_code),
+            process_code=process_code,
             sequence_no=sequence_no,
-            step_no=row.get("step_no"),
+            step_id=_id_by_code(conn, eg.steps, "step_no", step_no),
+            step_no=step_no,
             created_at=row.get("created_at") or "",
         ))
 
@@ -504,21 +497,27 @@ def replace_process_step_resources(conn: Conn, rows: list[dict]) -> None:
         route_id = row.get("route_step_id") or routes.get((row.get("process_code"), str(row.get("step_no"))))
         if not route_id:
             continue
-        program_id = row.get("program_id") or row.get("program_name") or None
-        if program_id:
-            exists = conn.execute(
-                select(eg.programs.c.id).where(eg.programs.c.program_id == program_id)
+        program_id = str(row.get("program_id") or row.get("program_name") or "").strip()
+        program_version = str(row.get("program_version") or "").strip()
+        program_version_id = row.get("program_version_id")
+        if program_id and not program_version_id:
+            version_row = conn.execute(
+                select(eg.program_versions.c.id).where(
+                    eg.program_versions.c.program_id == program_id,
+                    eg.program_versions.c.program_version == program_version,
+                )
             ).fetchone()
-            if exists is None:
-                conn.execute(eg.programs.insert().values(
-                    program_id=program_id,
-                    program_name=program_id,
-                    enabled=1,
-                    remark="",
-                ))
+            if version_row is None and program_version:
+                version_row = conn.execute(
+                    select(eg.program_versions.c.id)
+                    .where(eg.program_versions.c.program_id == program_id)
+                    .order_by(eg.program_versions.c.id.desc())
+                    .limit(1)
+                ).fetchone()
+            program_version_id = int(version_row[0]) if version_row is not None else None
         conn.execute(eg.process_step_resources.insert().values(
             route_step_id=route_id,
-            program_id=program_id,
+            program_version_id=program_version_id,
             device_models_json=_normalize_json_list(_first_present(row, "device_models_json", "device_models")),
             tray_models_json=_normalize_json_list(_first_present(row, "tray_models_json", "tray_models")),
             needle_bed_models_json=_normalize_json_list(_first_present(row, "needle_bed_models_json", "needle_bed_models")),
@@ -537,7 +536,7 @@ def snapshot(conn: Conn | None = None) -> dict:
         "needle_beds": list_needle_beds(conn),
         "programs": list_programs(conn),
         "program_versions": list_program_versions(conn),
-        "products": list_products(conn),
+        "components": list_products(conn),
         "processes": list_processes(conn),
         "process_routes": list_process_routes(conn),
         "process_step_resources": list_process_step_resources(conn),

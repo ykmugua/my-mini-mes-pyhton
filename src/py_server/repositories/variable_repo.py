@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 
 from .. import engine
-from .base import Conn, rows_to_dicts, with_read_conn
+from .base import Conn, resolve_device_code, resolve_device_id, rows_to_dicts, with_read_conn
 
 v = engine.variables
 lg = engine.variable_logs
@@ -24,12 +24,22 @@ def list_variables(conn: Conn | None = None, prefix: str = "") -> list[dict]:
     stmt = stmt.order_by(v.c.id)
     rows = rows_to_dicts(conn.execute(stmt).fetchall())
     for row in rows:
-        row["last_device"] = row.get("last_device_id") or ""
+        row["last_device"] = resolve_device_code(conn, row["last_device_id"]) if row.get("last_device_id") else ""
     return rows
 
 
 def get_variable_row(conn: Conn, name: str) -> Any | None:
     return conn.execute(select(v).where(v.c.name == name)).fetchone()
+
+
+def public_row(conn: Conn, row: Any | None) -> Any | None:
+    """把变量行中的内部设备 ID 转成对外设备编号，供 API 返回。"""
+    if row is None:
+        return None
+    data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
+    if data.get("last_device_id"):
+        data["last_device"] = resolve_device_code(conn, data["last_device_id"])
+    return data
 
 
 def exists(conn: Conn, name: str) -> bool:
@@ -39,7 +49,7 @@ def exists(conn: Conn, name: str) -> bool:
 def _device_id(conn: Conn, device: str | None) -> int | None:
     if not device:
         return None
-    return str(device)
+    return resolve_device_id(conn, device)[0]
 
 
 def insert_variable(conn: Conn, *, name: str, type_name: str, stored: str, now: str) -> None:
@@ -69,15 +79,11 @@ def insert_log(conn: Conn, *, name: str, action: str, device_id: str, value, now
     if variable is None:
         return
     device = str(device_id or "")
-    if device and not conn.execute(select(engine.devices.c.id).where(engine.devices.c.device_id == device)).fetchone():
-        conn.execute(engine.devices.insert().values(
-            device_id=device, device_name=device, device_model="",
-            station_id=None, enabled=1, remark="",
-        ))
+    internal_device_id = resolve_device_id(conn, device)[0] if device else None
     conn.execute(lg.insert().values(
         variable_id=int(dict(variable._mapping)["id"]) if hasattr(variable, "_mapping") else int(variable["id"]),
         value=None if value is None else str(value),
-        device_id=device or None,
+        device_id=internal_device_id,
         action=action,
         created_at=now,
     ))
@@ -95,6 +101,6 @@ def list_logs(conn: Conn | None = None, *, action: str | None = None, limit: int
     names = {row["id"]: row["name"] for row in list_variables(conn)}
     for row in rows:
         row["name"] = names.get(row.get("variable_id"), "")
-        row["device_id"] = row.get("device_id") or ""
+        row["device_id"] = resolve_device_code(conn, row["device_id"]) if row.get("device_id") else ""
         row["logged_at"] = row.get("created_at") or ""
     return rows
