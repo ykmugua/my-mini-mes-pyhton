@@ -23,7 +23,7 @@
 | HTTP 接口 | FastAPI | 提供设备接口和 UI 数据接口，使用 Pydantic 模型校验请求 |
 | 页面 | Streamlit | 内部工具页面，使用 `st.navigation` 组织多页面 |
 | 数据访问 | SQLAlchemy Core | 只用 Core 和 `text()`，不引入 ORM 实体映射 |
-| 数据库 | SQLite（WAL） | 配置库 `mes.db`、流转库 `统一库 data/mes.db`、报告库 `统一库 data/mes.db` |
+| 数据库 | SQLite（WAL） | 统一库 `data/mes.db`（21 张正式表） |
 | 测试 | pytest、AppTest | 接口测试、业务规则测试、架构约束测试、Streamlit 页面冒烟 |
 | 配置 | 环境变量 | 所有路径、地址、时区均可通过 `MES_*` 环境变量覆盖 |
 
@@ -115,9 +115,9 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 - `health()`：健康检查。
 - `download_program_file()`：下载程序文件，路径在 repository 中做安全校验。
-- `get_program()`：设备拉取程序绑定；同时记录拉取日志。
+- `get_program()`：设备拉取程序兼容空响应；新版不再记录拉取日志。
 - `post_program_status()`：设备上报程序版本、SHA256、自检结果。
-- `/api/ui/*`：页面读取/保存程序绑定、漂移、日志、发布程序。
+- `/api/ui/*`：页面读取程序主数据、历史版本并发布程序文件；程序绑定/漂移为兼容空响应。
 
 #### `api/routers/device/test_result.py`
 
@@ -303,7 +303,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 配置库，保存：
 
 - 主数据：`steps`、`devices`、`trays`、`products`、`processes`、`process_routes`、`process_step_resources`；
-- 程序：`programs`、`program_versions`、`程序绑定（已移除）`、拉取/状态日志；
+- 程序：`programs`、`program_versions`；程序绑定/拉取/状态日志按新版设计移除。
 - 变量：`variables`、`variable_logs`；
 - 设备状态：`device_heartbeats`。
 

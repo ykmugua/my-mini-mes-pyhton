@@ -22,7 +22,7 @@
 
 | 数据库 | 作用 |
 | --- | --- |
-| `data/mes.db` | 主数据、工艺配置、程序绑定、变量、设备心跳 |
+| `data/mes.db` | 主数据、工艺配置、程序版本、变量、设备心跳 |
 | `data/统一库 data/mes.db` | `active_products`、`workpieces`、`unlock_logs`、`product_overview`、`product_route_log`、`product_lock_log` |
 | `data/统一库 data/mes.db` | 唯一测试报告库，按工序分表 `report_index_<step>` 与 `SN_<step>_<barcode>_<hash>` |
 

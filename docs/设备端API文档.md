@@ -82,7 +82,7 @@
 主要错误：
 
 - `400`：参数为空，或设备绑定多个产品但未指定 `product`
-- `404`：设备/产品没有程序绑定
+- 新版设计不保存设备/产品程序绑定，该接口返回兼容空响应
 
 ### 4.2 GET `/programs/{filename}`
 
@@ -234,7 +234,7 @@ barcode + testexecutetime + devicecode + testlongtime
 {
   "success": false,
   "code": "400",
-  "message": "测试报告上传失败",
+  "message": "componentcode 未注册：XXX",
   "data": null
 }
 ```
@@ -244,7 +244,7 @@ barcode + testexecutetime + devicecode + testlongtime
 | code | 含义 | 是否重试 |
 | --- | --- | --- |
 | `"200"` | 成功 | 否 |
-| `"400"` | 上传失败；参数错误、明细非法或服务端异常 | 否，修正数据后重传 |
+| `"400"` | 上传失败；参数错误、业务编号未注册、明细非法或服务端异常；message 返回具体原因 | 否，修正数据后重传 |
 
 更完整的字段约束见 [MES上传接口文档.md](MesFormat/MES上传接口文档.md)。
 

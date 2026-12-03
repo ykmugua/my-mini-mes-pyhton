@@ -11,7 +11,7 @@ flowchart LR
     C -->|函数调用| S["services / application / domain"]
     S -->|调用 Repository| E["Repository 数据访问层"]
     E -->|SQLAlchemy Core| F["SQLAlchemy Engine"]
-    F -->|执行 SQL| G[("SQLite<br/>mes.db / ProductFlow.db / TestReport.db")]
+    F -->|执行 SQL| G[("SQLite<br/>data/mes.db（21 表统一库）")]
 ```
 
 ## 二、分层说明
@@ -25,7 +25,7 @@ flowchart LR
 | 领域层 | domain | 少量纯业务规则：程序可信、联锁放行、工件状态机；不承载流程卡控或外部状态查询 |
 | 数据访问层 | Repository | 唯一写 SQL 的地方，用 SQLAlchemy Core 构造语句 |
 | 存储适配层 | SQLAlchemy Engine | 连接管理、方言适配、WAL / busy_timeout 等 SQLite 参数 |
-| 存储层 | SQLite | `mes.db`、`ProductFlow.db`、`TestReport.db` |
+| 存储层 | SQLite | `data/mes.db`，21 张正式表，统一保存主数据、流转与测试报告 |
 
 ## 三、核心原则
 
@@ -38,9 +38,9 @@ flowchart LR
 
 ## 四、数据库约定（补充）
 
-测试数据和产品流转数据与主数据分离，详细约定见：
+测试数据、产品流转与主数据统一存储于 `data/mes.db`，通过代理键关联，并通过业务编号/名称快照保证历史可追溯。详细约定见：
 
-- [测试报告数据库约定](../DatabaseConventions/测试报告数据库约定.md)：统一 `TestReport.db`，库内按 `report_index_<step_no>` 分工序总览，明细表 `SN_<step>_<条码>_<hash>`。
-- [产品流转数据库约定](../DatabaseConventions/产品流转数据库约定.md)：`ProductFlow.db` 维护当前在制、流转历史和锁定历史；`mes.db` 只保留配置与主数据。
+- [测试报告数据库约定](../DatabaseConventions/测试报告数据库约定.md)：统一 `test_records` / `test_record_details`，通过 `workpiece_id` 关联工件，并保存组件、工艺、工序、设备、针床和程序版本的内部 ID 与业务快照。
+- [产品流转数据库约定](../DatabaseConventions/产品流转数据库约定.md)：`flow_active_components`、`flow_product_overview`、`flow_product_route_logs`、`flow_product_lock_logs` 维护当前在制、流转快照、流转历史和锁定历史。
 
-当前代码已按上述约定实现。
+当前代码已按上述约定实现；`steps.id=1/2/3` 分别作为 START/LOCK/END 内置流转端点，业务工序从 4 开始。

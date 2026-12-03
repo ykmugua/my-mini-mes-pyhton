@@ -11,7 +11,7 @@
 | 测试数据看板 | 按设备/工序查看今日或指定时间区间的测试数据、一次通过率、复测、失败明细；1 秒局部刷新 |
 | 工位操作台 | 手动入站、当前已绑定托盘列表、托盘扫码解绑、产品解锁；按产品型号 + 工序校验载具型号 |
 | 产品查询 | 产品流转查询与测试报告查询；统一库内按 `step_no` 保留工序来源 |
-| 程序注册 | 程序新增、当前运行程序、历史版本、程序状态与漂移 |
+| 程序注册 | 程序新增、程序版本与历史版本；程序绑定/漂移接口按新版设计保留兼容空响应 |
 | 注册配置 | 一个页面内用标签页维护程序、工序、设备、载具、组件；工序/设备/载具/组件的新增表单支持从模板新建 |
 | 工艺配置 | 独立页面维护工艺号、工艺路线和工序资源；新增工艺支持从原有模板新建 |
 | 开放性变量 | 三层变量树、变量定义、前缀筛选、设备读写、读写日志 |
@@ -105,7 +105,7 @@ my-mini-mes-pyhton/
 - `domain/` 不依赖 FastAPI、Streamlit、SQLAlchemy 或 sqlite3，只保留程序可信、联锁放行、工件状态机三块纯规则；新增流程卡控默认放 services/application。
 - `repositories/` 是唯一允许写 SQL 的目录。
 - `ui/` 只通过 `client.py` 访问接口，不直接连接数据库。
-- 所有业务数据统一存储在 `data/mes.db` 一个 SQLite 数据库中，按 MES 主数据、Flow 流转、Test 测试三个逻辑模块划分 25 张表。
+- 所有业务数据统一存储在 `data/mes.db` 一个 SQLite 数据库中，按 MES 主数据、Flow 流转、Test 测试三个逻辑模块划分 21 张正式表。
 
 ---
 
@@ -115,7 +115,7 @@ my-mini-mes-pyhton/
 
 | 文件 | 用途 |
 | --- | --- |
-| `mes.db` | 配置库：主数据、程序绑定、变量与设备状态 |
+| `mes.db` | 单一统一库：主数据、Flow 流转、Test 测试、变量与设备状态 |
 | `flow_workpieces` / `flow_active_components` / `flow_product_overview` / `flow_product_route_logs` / `flow_product_lock_logs` | Flow 流转模块：工件档案、当前在制、流转快照、流转事件与锁定审计 |
 | `test_records` / `test_record_details` | Test 测试模块：测试报告主表与测试步骤明细 |
 | `programs/` | 程序文件静态目录 |
@@ -128,7 +128,7 @@ my-mini-mes-pyhton/
 .\.venv\Scripts\python.exe -m py_server.seed --reset --demo
 ```
 
-该命令会清空并重建统一库，生成一批规则一致的演示数据：主数据、程序绑定/状态、前道规则、变量、测试报告、测试明细、工件状态和产品流转记录。
+该命令会清空并重建统一库，生成一批规则一致的演示数据：主数据、程序版本、前道规则、变量、测试报告、测试明细、工件状态和产品流转记录。
 
 ---
 
@@ -158,7 +158,7 @@ Swagger 文档见 `/docs`。常用接口：
 
 V1.4 上报不再使用自定义请求头；业务幂等键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
 
-上报成功后系统会：写入 `test_records` 与 `test_record_details`、更新工件与流转快照、刷新看板汇总。只有最终报告（`isfinalreport=true`）才推进工序。
+上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照。只有最终报告（`isfinalreport=true`）才推进工序。
 
 ---
 
@@ -195,7 +195,7 @@ V1.4 上报不再使用自定义请求头；业务幂等键为 `barcode + testex
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-当前测试覆盖：接口边界、V1.4 上报、可信性/联锁/解锁、产品查询、工位操作台、架构约束与 Streamlit AppTest 冒烟。最近一次全量结果：`139 passed`。
+当前测试覆盖：接口边界、V1.4 上报、可信性/联锁/解锁、产品查询、工位操作台、架构约束与 Streamlit AppTest 冒烟。最近一次全量结果：`140 passed`。
 
 ---
 
