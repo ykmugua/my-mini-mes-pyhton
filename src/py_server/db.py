@@ -21,6 +21,9 @@ def reset_for_tests() -> None:
 def init_db() -> None:
     """创建缺失的表（只做 create_all）。"""
     engine.init_schema()
+    from .repositories import user_repo
+
+    user_repo.ensure_initial_users()
 
 
 # -----------------------------------------------------------------------------

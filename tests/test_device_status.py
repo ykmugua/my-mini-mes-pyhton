@@ -32,7 +32,12 @@ def test_offline_when_no_heartbeat(client):
 
 
 def test_pass_falls_to_idle_after_threshold(client, monkeypatch):
+    from sqlalchemy import text
     from py_server.repositories import device_heartbeat_repo
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D-STATUS','D-STATUS',1)"))
 
     device_heartbeat_repo.touch("D-STATUS", now_ts=100)
     state = resolve_display_status(
@@ -54,7 +59,12 @@ def test_pass_falls_to_idle_after_threshold(client, monkeypatch):
 
 def test_idle_elapsed_grows_with_refresh_time(client):
     """空闲状态每次按刷新时重新计算，计时应随时间递增。"""
+    from sqlalchemy import text
     from py_server.repositories import device_heartbeat_repo
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D-IDLE-TIMER','D-IDLE-TIMER',1)"))
 
     device_heartbeat_repo.touch("D-IDLE-TIMER", now_ts=1000)
     summary = {
@@ -70,12 +80,17 @@ def test_idle_elapsed_grows_with_refresh_time(client):
 
 
 def test_heartbeat_and_test_start_api(client, monkeypatch, tmp_path):
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+
     config_path = tmp_path / "device_config.json"
     config_path.write_text(
         '{"devices":[{"device_id":"D1","name":"D1","enable":true}]}',
         encoding="utf-8",
     )
     monkeypatch.setenv("MES_DEVICE_CONFIG_PATH", str(config_path))
+    with with_conn() as conn:
+        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D1','D1',1)"))
 
     beat = client.post("/api/device/heartbeat", json={"device_id": "D1"})
     assert beat.status_code == 200

@@ -35,6 +35,21 @@ def _fk(*, ondelete: str = "RESTRICT") -> dict:
     return {"ondelete": ondelete}
 
 
+users = Table(
+    "users", metadata,
+    _pk(),
+    Column("username", Text, nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("role", Text, nullable=False),
+    Column("display_name", Text, nullable=False, default="", server_default=""),
+    Column("enabled", Integer, nullable=False, default=1, server_default="1"),
+    Column("created_at", Text, nullable=False, default="", server_default=""),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    CheckConstraint("role IN ('admin','engineer','operator','guest')"),
+    CheckConstraint("enabled IN (0, 1)"),
+)
+
+
 components = Table(
     "components", metadata,
     _pk(),

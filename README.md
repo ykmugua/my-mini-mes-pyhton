@@ -156,7 +156,7 @@ Swagger 文档见 `/docs`。常用接口：
 | POST | `/api/ui/workbench/inbound` | 手动入站 |
 | POST | `/api/ui/workbench/tray-unbind` | 托盘解绑 |
 
-V1.4 上报不再使用自定义请求头；业务幂等键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
+V1.4 上报不再使用自定义请求头；业务防重键为 `barcode + testexecutetime + devicecode + testlongtime`，重试时保持这几个字段不变。
 
 上传时 MES 会用业务编号反查内部代理键；查不到则上传失败并在 `message` 返回具体字段和值。成功后写入 `test_records` 与 `test_record_details`，同时保存内部 ID 与业务快照，并更新工件与流转快照。只有最终报告（`isfinalreport=true`）才推进工序。
 

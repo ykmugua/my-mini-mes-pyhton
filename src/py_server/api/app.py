@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from .. import config, db
 from .routers.common import interlock, variable
 from .routers.device import control, program, test_result, workpiece_check_in
-from .routers.ui import dashboard, master_data, product_query
+from .routers.ui import dashboard, master_data, product_query, users
 from ..services import ServiceError
 
 
@@ -48,3 +48,4 @@ app.include_router(variable.router)
 app.include_router(dashboard.router)
 app.include_router(master_data.router)
 app.include_router(product_query.router)
+app.include_router(users.router)

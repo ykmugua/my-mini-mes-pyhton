@@ -33,6 +33,18 @@ def test_main_app_renders_with_drift_alert(seeded):
     assert at.title[0].value == "产线测试工站监控"
 
 
+def test_login_form_submits_from_password_enter(seeded):
+    """登录表单提交不能修改已实例化的密码 widget key。"""
+    at = AppTest.from_file(str(MAIN_APP), default_timeout=90)
+    at.run()
+    at.text_input(key="mes_login_username").input("admin")
+    at.text_input(key="mes_login_password").input("admin")
+    at.form_submit_button[0].click().run()
+    assert not at.exception, [str(item.value) for item in at.exception]
+    assert at.session_state["mes_user"]["username"] == "admin"
+    assert not at.session_state.get("mes_login_password")
+
+
 def test_program_page_editor_and_metrics(seeded):
     at = _run(UI_DIR / "program_app.py")
     labels = [metric.label for metric in at.metric]
@@ -45,7 +57,8 @@ def test_program_page_editor_and_metrics(seeded):
 
 def test_readonly_role_disables_editing(seeded):
     at = AppTest.from_file(str(UI_DIR / "program_app.py"), default_timeout=90)
-    at.session_state["mes_role"] = "只读"
+    from py_server import constants
+    at.session_state["mes_user"] = {"username": "viewer", "role": constants.ROLE_OPERATOR, "display_name": "viewer", "enabled": True}
     at.run()
     assert not at.exception
     assert all(button.disabled for button in at.button)
@@ -87,7 +100,16 @@ def test_dashboard_metrics_and_untrusted_warning(seeded):
 
 
 def test_variables_add_from_page(seeded):
-    at = _run(UI_DIR / "variables_app.py")
+    from py_server import constants
+
+    at = AppTest.from_file(str(UI_DIR / "variables_app.py"), default_timeout=90)
+    at.session_state["mes_user"] = {
+        "username": "engineer",
+        "role": constants.ROLE_ENGINEER,
+        "display_name": "engineer",
+        "enabled": True,
+    }
+    at.run()
     at.text_input(key="new_var_l1").input("ui")
     at.text_input(key="new_var_l2").input("status")
     at.text_input(key="new_var_l3").input("ready")

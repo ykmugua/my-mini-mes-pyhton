@@ -33,18 +33,7 @@ def _lookup(conn: Conn, table, value: str, field: str) -> int | None:
     return int(row[0]) if row is not None else None
 
 
-def _ensure_lookup(conn: Conn, table, value: str, field: str, payload: dict) -> int | None:
-    if not value:
-        return None
-    row = conn.execute(select(table.c.id).where(table.c[field] == value)).fetchone()
-    if row is not None:
-        return int(row[0])
-    conn.execute(table.insert().values(**payload))
-    row = conn.execute(select(table.c.id).where(table.c[field] == value)).fetchone()
-    return int(row[0]) if row is not None else None
-
-
-def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str, station: str,
+def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str, devicecode: str,
                   fixturecode: str, traycode: str, testunit: int | None = None,
                   programname: str = "", programversion: str = "",
                   component_id: int | None = None, device_id: int | None = None,
@@ -62,7 +51,7 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
     workpiece_id = _workpiece_id(conn, barcode)
     if workpiece_id is None:
         workpiece_id = flow_store.get_or_create_workpiece(conn, barcode, componentcode, "")["id"]
-    device_code = station or ""
+    device_code = devicecode or ""
     tray_code = traycode or None
     fixture_code = fixturecode or "/"
     payload = {
@@ -72,7 +61,7 @@ def insert_record(conn: Conn, *, test_no: str, barcode: str, componentcode: str,
         "component_code": componentcode,
         "component_id": component_id,
         "device_code": device_code,
-        "fixture_code": None if fixture_code == "/" else fixture_code,
+        "fixture_code": fixture_code or "/",
         "process_code": process_code,
         "process_id": process_id,
         "step_no": step_no,
@@ -139,7 +128,7 @@ def has_barcode(conn: Conn, barcode: str) -> bool:
     return int(row[0] or 0) > 0
 
 
-def list_records(*, barcode: str | None = None, station: str | None = None,
+def list_records(*, barcode: str | None = None, devicecode: str | None = None,
                  result: str | None = None, testexecutetime_from: str | None = None,
                  testexecutetime_to: str | None = None, limit: int = 200,
                  conn: Conn | None = None) -> list[dict]:
@@ -147,8 +136,8 @@ def list_records(*, barcode: str | None = None, station: str | None = None,
         stmt = select(eg.test_records)
         if barcode:
             stmt = stmt.where(eg.test_records.c.barcode.contains(barcode))
-        if station:
-            stmt = stmt.where(eg.test_records.c.device_code == station)
+        if devicecode:
+            stmt = stmt.where(eg.test_records.c.device_code == devicecode)
         if result:
             stmt = stmt.where(eg.test_records.c.result == result)
         if testexecutetime_from:
@@ -157,6 +146,25 @@ def list_records(*, barcode: str | None = None, station: str | None = None,
             stmt = stmt.where(eg.test_records.c.test_execute_time <= testexecutetime_to)
         stmt = stmt.order_by(eg.test_records.c.id.desc()).limit(limit)
         return rows_to_dicts(active.execute(stmt).fetchall())
+    if conn is not None:
+        return _query(conn)
+    with with_read_conn() as own:
+        return _query(own)
+
+
+def list_records_by_ids(record_ids: list[int], *, conn: Conn | None = None) -> list[dict]:
+    """按测试记录内部 ID 精确读取，保持传入顺序。"""
+    if not record_ids:
+        return []
+    def _query(active: Conn) -> list[dict]:
+        result: dict[int, dict] = {}
+        for record_id in record_ids:
+            row = active.execute(
+                select(eg.test_records).where(eg.test_records.c.id == record_id)
+            ).fetchone()
+            if row is not None:
+                result[int(record_id)] = rows_to_dicts([row])[0]
+        return [result[record_id] for record_id in record_ids if record_id in result]
     if conn is not None:
         return _query(conn)
     with with_read_conn() as own:

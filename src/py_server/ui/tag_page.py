@@ -71,68 +71,58 @@ def _render_unbind_actions(traycode: str, keys: dict[str, str], *, inline: bool)
 
 def render_content(*, read_only: bool) -> None:
     """在工位操作台标签页中渲染当前已绑定载具列表。"""
-    with st.container(border=True):
-        with st.container(
-            horizontal=True,
-            vertical_alignment="center",
-            horizontal_alignment="distribute",
-        ):
-            st.subheader(BOUND_TRAY_SECTION)
-            if st.button(
-                "刷新",
-                icon=":material/refresh:",
-                key="tag_page_refresh",
-            ):
-                st.rerun()
+    try:
+        all_rows = client.active_products()
+    except client.ApiError as exc:
+        st.error(f"读取载具绑定失败：{exc}")
+        return
+    render_rows(rows=all_rows, read_only=read_only)
 
-        try:
-            all_rows = client.active_products()
-        except client.ApiError as exc:
-            st.error(f"读取载具绑定失败：{exc}")
-            return
 
-        rows = [
-            row
-            for row in all_rows
-            if str(row.get("traycode") or "").strip()
-            and not is_missing_traycode(row.get("traycode"))
-        ]
-        trays = _aggregate_trays(rows)
-        if not trays:
-            st.info("暂无已绑定载具")
-            return
+def render_rows(*, rows: list[dict[str, Any]], read_only: bool) -> None:
+    """在统一容器内渲染已绑定载具列表。"""
+    rows = [
+        row
+        for row in rows
+        if str(row.get("traycode") or "").strip()
+        and not is_missing_traycode(row.get("traycode"))
+    ]
+    trays = _aggregate_trays(rows)
+    if not trays:
+        st.info("暂无已绑定载具")
+        return
 
-        traycodes = [str(tray["载具号"]) for tray in trays]
-        st.session_state[UNBIND_TRAYS_KEY] = traycodes
-        display = [dict(tray) for tray in trays]
-        column_config = {
-            "载具号": st.column_config.TextColumn("载具号", width="small"),
-            "条码数量": st.column_config.NumberColumn("条码数量", width="small"),
-            "工件条码": st.column_config.TextColumn("工件条码", width="large"),
-            "当前工序": st.column_config.TextColumn("当前工序", width="medium"),
-        }
-        if not read_only:
-            for record in display:
-                record["操作"] = BOUND_TRAY_UNBIND_BUTTON
-            column_config["操作"] = st.column_config.ButtonColumn(
-                "操作",
-                type="tertiary",
-                on_click=_request_unbind,
-                key=UNBIND_CLICK_KEY,
-                width="small",
-            )
-        display.dataframe(
-            pd.DataFrame(display),
-            column_config=column_config,
-            hide_index=True,
-            width="stretch",
-            alt="当前已绑定载具列表",
+    traycodes = [str(tray["载具号"]) for tray in trays]
+    st.session_state[UNBIND_TRAYS_KEY] = traycodes
+    display_rows = [dict(tray) for tray in trays]
+    column_config = {
+        "载具号": st.column_config.TextColumn("载具号", width="small"),
+        "条码数量": st.column_config.NumberColumn("条码数量", width="small"),
+        "工件条码": st.column_config.TextColumn("工件条码", width="large"),
+        "当前工序": st.column_config.TextColumn("当前工序", width="medium"),
+    }
+    if not read_only:
+        for record in display_rows:
+            record["操作"] = BOUND_TRAY_UNBIND_BUTTON
+        column_config["操作"] = st.column_config.ButtonColumn(
+            "操作",
+            type="tertiary",
+            on_click=_request_unbind,
+            key=UNBIND_CLICK_KEY,
+            width="small",
         )
-        pending_traycode = str(st.session_state.get(PENDING_UNBIND_KEY) or "")
-        if not pending_traycode or read_only:
-            st.session_state[PENDING_UNBIND_KEY] = ""
-            return
-        _confirm_unbind(pending_traycode)
+    display.dataframe(
+        pd.DataFrame(display_rows),
+        column_config=column_config,
+        hide_index=True,
+        width="stretch",
+        alt="当前已绑定载具列表",
+    )
+    pending_traycode = str(st.session_state.get(PENDING_UNBIND_KEY) or "")
+    if not pending_traycode or read_only:
+        st.session_state[PENDING_UNBIND_KEY] = ""
+        return
+    _confirm_unbind(pending_traycode)
 
 
 def _request_unbind() -> None:

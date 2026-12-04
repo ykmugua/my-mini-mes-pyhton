@@ -12,7 +12,14 @@ from . import display
 from . import client, common, tag_page
 from .client import ApiError as ServiceError
 from ..constants import MISSING_TRAYCODE, is_missing_traycode
-from .pages.constants import PAGE_TITLE_WORKBENCH
+from .pages.constants import (
+    ACTIVE_AND_TRAY_SECTION,
+    LOCKED_WORKPIECES_SECTION,
+    PAGE_TITLE_WORKBENCH,
+    VIEW_BY_TRAY,
+    VIEW_BY_WORKPIECE,
+    WORKPIECE_DOWNLINE_BUTTON,
+)
 
 INBOUND_TRAY_KEY = "workbench_inbound_active_tray"
 INBOUND_CAPACITY_KEY = "workbench_inbound_capacity"
@@ -785,6 +792,40 @@ def _render_product_unlock(*, steps: list[dict], read_only: bool) -> None:
     if not read_only:
         _focus_scan_input(scan_key, f"unlock-{token}")
     st.caption("解锁原因自动记录为“工位操作台扫码解锁”，操作员取自左侧边栏。")
+    _render_locked_workpieces()
+
+
+def _render_locked_workpieces() -> None:
+    """显示当前被锁定工件及其在制上下文。"""
+    with st.container(border=True):
+        st.subheader(LOCKED_WORKPIECES_SECTION)
+        try:
+            rows = client.list_locked_workpieces()[0] or []
+        except ServiceError as exc:
+            st.error(f"读取已锁定工件失败：{exc}")
+            return
+        if not rows:
+            st.info("当前没有已锁定工件")
+            return
+        frame = pd.DataFrame([{
+            "barcode": row.get("barcode") or "",
+            "componentcode": row.get("componentcode") or "",
+            "process_code": row.get("process_code") or "",
+            "traycode": row.get("traycode") or "/",
+            "tray_slot": row.get("tray_slot") or "/",
+            "current_step": row.get("current_step") or "",
+            "next_step": row.get("next_step") or "",
+            "last_report_device": row.get("last_report_device") or "",
+            "last_report_note": row.get("last_report_note") or "",
+            "locked_at": row.get("locked_at") or "",
+            "updated_at": row.get("updated_at") or "",
+        } for row in rows])
+        display.dataframe(
+            frame,
+            hide_index=True,
+            width="stretch",
+            alt="已锁定工件列表",
+        )
 
 
 def _active_product_frame(rows: list[dict]) -> pd.DataFrame:
@@ -803,23 +844,28 @@ def _active_product_frame(rows: list[dict]) -> pd.DataFrame:
     } for row in rows])
 
 
-def _render_active_products(*, read_only: bool) -> None:
+def _render_active_and_tray(*, read_only: bool) -> None:
     with st.container(border=True):
-        st.subheader("在制产品")
+        st.subheader(ACTIVE_AND_TRAY_SECTION)
         try:
             rows = client.active_products()
         except ServiceError as exc:
-            st.error(f"读取在制产品失败：{exc}")
+            st.error(f"读取在制与载具失败：{exc}")
             return
         if not rows:
-            st.info("当前没有在制产品")
+            st.info("当前没有在制工件")
             return
 
         product_options = ["全部"] + sorted({str(r.get("componentcode") or "") for r in rows if r.get("componentcode")})
         tray_options = ["全部"] + sorted({str(r.get("traycode") or "/") for r in rows if str(r.get("traycode") or "/") != "/"})
-        c1, c2 = st.columns(2)
-        product_filter = c1.selectbox("产品", product_options, key="active_product_filter")
-        tray_filter = c2.selectbox("托盘", tray_options, key="active_tray_filter")
+        c1, c2, c3 = st.columns([1, 1, 1])
+        view = c1.segmented_control(
+            "视图",
+            [VIEW_BY_WORKPIECE, VIEW_BY_TRAY],
+            key="active_tray_view",
+        )
+        product_filter = c2.selectbox("产品", product_options, key="active_product_filter")
+        tray_filter = c3.selectbox("载具", tray_options, key="active_tray_filter")
 
         filtered = list(rows)
         if product_filter != "全部":
@@ -827,7 +873,11 @@ def _render_active_products(*, read_only: bool) -> None:
         if tray_filter != "全部":
             filtered = [r for r in filtered if str(r.get("traycode") or "/") == tray_filter]
         if not filtered:
-            st.info("当前筛选条件下没有在制产品")
+            st.info("当前筛选条件下没有在制工件")
+            return
+
+        if view == VIEW_BY_TRAY:
+            tag_page.render_rows(rows=filtered, read_only=read_only)
             return
 
         frame = _active_product_frame(filtered)
@@ -848,10 +898,8 @@ def _render_active_products(*, read_only: bool) -> None:
         if selected_rows and isinstance(selected_rows[0], int) and 0 <= selected_rows[0] < len(filtered):
             selected = filtered[selected_rows[0]]
 
-        c1, c2 = st.columns(2)
-        has_tray = selected is not None and str(selected.get("traycode") or "/").strip() not in {"/", ""}
-        if c1.button(
-            "解绑产品",
+        if st.button(
+            WORKPIECE_DOWNLINE_BUTTON,
             disabled=read_only or selected is None,
             key="active_downline_product",
             help="将选中的工件下线，并保留测试数据和流转历史" if selected is not None else None,
@@ -867,29 +915,12 @@ def _render_active_products(*, read_only: bool) -> None:
                     st.rerun()
                 except ServiceError as exc:
                     st.error(f"工件下线失败：{exc}")
-        if c2.button(
-            "解绑载具",
-            disabled=read_only or selected is None or not has_tray,
-            key="active_unbind_tray",
-            help="已绑定载具的工件需要先解绑载具" if selected is not None else None,
-        ):
-            if selected and str(selected.get("traycode") or "/") != "/":
-                try:
-                    result = client.unbind_tray(
-                        traycode=str(selected.get("traycode")),
-                        operator=common.operator(),
-                        confirmed=True,
-                    )
-                    st.toast(f"载具 {result['traycode']} 已解绑 {result['count']} 个工件")
-                    st.rerun()
-                except ServiceError as exc:
-                    st.error(f"载具解绑失败：{exc}")
 
 def render() -> None:
     """执行 render。"""
     common.init_session()
     st.title(PAGE_TITLE_WORKBENCH)
-    st.caption("现场工位的一站式操作：工件入站、查看在制产品、载具解绑、工件解锁。")
+    st.caption("现场工位的一站式操作：工件入站、在制与载具、工件解锁。")
     common.render_flash()
     common.render_readonly_notice()
     read_only = not common.can_edit()
@@ -905,8 +936,8 @@ def render() -> None:
     trays = snapshot.get("trays", [])
     product_options = _eligible_products(products, processes)
 
-    inbound_tab, status_tab, unbind_tab, unlock_tab = st.tabs(
-        ["工件入站", "在制产品", "载具解绑", "工件解锁"],
+    inbound_tab, status_tray_tab, unlock_tab = st.tabs(
+        ["工件入站", ACTIVE_AND_TRAY_SECTION, "工件解锁"],
         key="workbench_tabs",
         on_change="rerun",
     )
@@ -917,12 +948,9 @@ def render() -> None:
                 trays=trays,
                 read_only=read_only,
             )
-    if status_tab.open:
-        with status_tab:
-            _render_active_products(read_only=read_only)
-    if unbind_tab.open:
-        with unbind_tab:
-            _render_tray_unbind(trays=trays, read_only=read_only)
+    if status_tray_tab.open:
+        with status_tray_tab:
+            _render_active_and_tray(read_only=read_only)
     if unlock_tab.open:
         with unlock_tab:
             _render_product_unlock(steps=steps, read_only=read_only)

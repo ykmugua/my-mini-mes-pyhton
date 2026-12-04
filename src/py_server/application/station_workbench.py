@@ -50,6 +50,7 @@ def manual_inbound(
                 to_step=str(row.get("step_no") or "") or None,
                 flow_status_after="IN_PROCESS",
                 device_id=row.get("last_report_device") or None,
+                operator=str(row.get("operator") or ""),
                 note=str(row.get("note") or ""),
                 occurred_at=now,
                 traycode=active.get("traycode") or None,
@@ -68,7 +69,8 @@ def unbind_tray(*, traycode: str, operator: str, now: str) -> list[dict]:
                 event_type="OFFLINE",
                 flow_status_after="OFFLINE",
                 device_id="托盘解绑",
-                note=f"托盘解绑（操作员：{operator}）",
+                operator=operator,
+                note="托盘解绑",
                 occurred_at=now,
             )
         return deleted
@@ -86,7 +88,8 @@ def release_workpiece(*, barcode: str, operator: str, now: str) -> dict:
             event_type="OFFLINE",
             flow_status_after="OFFLINE",
             device_id="工件释放",
-            note=f"工件释放（操作员：{operator}）",
+            operator=operator,
+            note="工件释放",
             occurred_at=now,
         )
         active_product_repo.delete_barcodes([barcode], conn=conn)
@@ -102,7 +105,8 @@ def downline_workpiece(*, barcode: str, operator: str, now: str) -> list[dict]:
             event_type="OFFLINE",
             flow_status_after="OFFLINE",
             device_id="工件下线",
-            note=f"工件下线（操作员：{operator}）",
+            operator=operator,
+            note="工件下线",
             occurred_at=now,
         )
         active_product_repo.delete_barcodes([barcode], conn=conn)

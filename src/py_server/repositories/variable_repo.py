@@ -49,7 +49,10 @@ def exists(conn: Conn, name: str) -> bool:
 def _device_id(conn: Conn, device: str | None) -> int | None:
     if not device:
         return None
-    return resolve_device_id(conn, device)[0]
+    try:
+        return resolve_device_id(conn, device)[0]
+    except KeyError:
+        return None
 
 
 def insert_variable(conn: Conn, *, name: str, type_name: str, stored: str, now: str) -> None:
@@ -79,7 +82,7 @@ def insert_log(conn: Conn, *, name: str, action: str, device_id: str, value, now
     if variable is None:
         return
     device = str(device_id or "")
-    internal_device_id = resolve_device_id(conn, device)[0] if device else None
+    internal_device_id = _device_id(conn, device)
     conn.execute(lg.insert().values(
         variable_id=int(dict(variable._mapping)["id"]) if hasattr(variable, "_mapping") else int(variable["id"]),
         value=None if value is None else str(value),

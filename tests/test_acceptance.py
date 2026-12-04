@@ -163,15 +163,35 @@ def test_acceptance_6_variables_roundtrip(client, bench):
         services.add_variable("", "str", "x")
 
 
-def test_acceptance_7_duplicate_report_is_idempotent(client, bench):
-    """同一工件同一测试项重复上报只记一次。"""
+def test_acceptance_7_duplicate_report_is_rejected(client, bench):
+    """相同业务防重键重复上报返回失败，不重复入库。"""
     payload_time = db.utc_now_iso()
-    push_result(client, "W1", "TEST-01", tested_at=payload_time)
-    push_result(client, "W1", "TEST-01", tested_at=payload_time)
-    assert services.dashboard_snapshot()["total"] == 1
+    first = push_result(client, "W1", "TEST-01", tested_at=payload_time)
+    assert first["success"] is True
 
-    fail_time = db.utc_now_iso()
-    push_result(client, "W2", "TEST-01", result="FAIL", tested_at=fail_time)
-    push_result(client, "W2", "TEST-01", result="FAIL", tested_at=fail_time)
-    assert services.workpiece_detail("W2")["locked"] is True
-    assert services.dashboard_snapshot()["total"] == 2
+    duplicate = client.post(
+        "/api/v1/test-results",
+        json={
+            "barcode": "W1",
+            "componentcode": "P-1001",
+            "devicecode": "TEST-01",
+            "fixturecode": "/",
+            "testunit": "1",
+            "programname": "TEST_MAIN",
+            "programversion": "v1.2.0",
+            "testexecutetime": db.to_iso(db.parse_ts(payload_time)),
+            "testlongtime": "00:00:01.000",
+            "result": "PASS",
+            "isfinalreport": "false",
+            "details": [{
+                "TestItem": "电压", "TestStep": "电压", "StandardValue": "1.00",
+                "UpperValue": "2.00", "LowerValue": "0.00", "MeasureValue": "1.0V",
+                "TestResult": "true", "TestBeginTime": "10:00:00.000",
+                "TestEndTime": "10:00:01.000",
+            }],
+        },
+    ).json()
+    assert duplicate["success"] is False
+    assert duplicate["message"] == "测试报告上传失败：测试报告重复"
+
+    assert services.dashboard_snapshot()["total"] == 1

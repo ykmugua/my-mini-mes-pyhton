@@ -205,7 +205,7 @@ def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
 
     overview = client.get(
         "/api/ui/product/flow-overview",
-        params={"traycode": "T02001"},
+        params={"tray_code": "T02001"},
     ).json()
     assert len(overview) == 20
     assert {row["componentcode"] for row in overview} == {"P-1001"}
@@ -254,7 +254,7 @@ def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
 
     remaining = client.get(
         "/api/ui/product/flow-overview",
-        params={"traycode": "T02001"},
+        params={"tray_code": "T02001"},
     ).json()
     assert remaining == []
     rows = client.get("/api/ui/product/flow-overview").json()
@@ -265,7 +265,10 @@ def test_workbench_inbound_and_tray_unbind_roundtrip(client, workbench_seeded):
     from py_server.repositories import product_flow_store
 
     history = product_flow_store.list_flow(barcodes[0])
-    assert any(row["note"] == "手动入站（操作员：工位测试员）" for row in history)
+    assert any(
+        row["note"] == "手动入站" and row["operator"] == "工位测试员"
+        for row in history
+    )
 
     reused = client.post(
         "/api/ui/workbench/inbound",
@@ -327,7 +330,7 @@ def test_delete_tray_flow_releases_all_barcodes(client, workbench_seeded):
         },
     ).status_code == 200
     assert client.delete("/api/ui/product/tray-flow", params={"traycode": "T02001"}).status_code == 200
-    assert client.get("/api/ui/product/flow-overview", params={"traycode": "T02001"}).json() == []
+    assert client.get("/api/ui/product/flow-overview", params={"tray_code": "T02001"}).json() == []
     retained = [
         row for row in client.get("/api/ui/product/flow-overview").json()
         if row["barcode"] in barcodes
@@ -416,8 +419,7 @@ def test_workbench_page_scans_tray_and_auto_submits(client, workbench_seeded):
     assert at.title[0].value == "工位操作台"
     assert [item.label for item in at.tabs] == [
         "工件入站",
-        "在制产品",
-        "载具解绑",
+        "在制与载具",
         "工件解锁",
     ]
     assert at.selectbox(key="workbench_component_code").value is None
@@ -466,7 +468,7 @@ def test_workbench_page_scans_tray_and_auto_submits(client, workbench_seeded):
     assert at.text_input(key=f"workbench_barcode_disabled_{token}_2").value == "SCAN-0002"
     assert any("已输入 1/19" in item.value for item in at.caption)
 
-    at.session_state["workbench_tabs"] = "载具解绑"
+    at.session_state["workbench_tabs"] = "在制与载具"
     at.run()
     at.session_state["workbench_tabs"] = "工件入站"
     at.run()
@@ -499,7 +501,7 @@ def test_workbench_page_scans_tray_and_auto_submits(client, workbench_seeded):
     assert any("19 个工件已入站" in item.value for item in at.success)
     overview = client.get(
         "/api/ui/product/flow-overview",
-        params={"traycode": "T02001"},
+        params={"tray_code": "T02001"},
     ).json()
     assert {row["barcode"] for row in overview} == {
         "SCAN-0001",
@@ -534,7 +536,8 @@ def test_workbench_page_is_read_only(workbench_seeded):
         str(UI_DIR / "workbench_app.py"),
         default_timeout=90,
     )
-    at.session_state["mes_role"] = "只读"
+    from py_server import constants
+    at.session_state["mes_user"] = {"username": "viewer", "role": constants.ROLE_OPERATOR, "display_name": "viewer", "enabled": True}
     at.run()
     assert not at.exception, [str(item.value) for item in at.exception]
     at.selectbox(key="workbench_component_code").select("P-1001").run()
@@ -667,24 +670,24 @@ def test_tag_page_lists_status_without_enabled_and_confirms_delete(
         default_timeout=90,
     ).run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    at.session_state["workbench_tabs"] = "在制产品"
+    at.session_state["workbench_tabs"] = "在制与载具"
     at.run()
     assert not at.exception, [str(item.value) for item in at.exception]
     assert at.title[0].value == "工位操作台"
-    assert len(at.dataframe) == 1
-    assert list(at.dataframe[0].value.columns)[:5] == [
+    active_table = at.dataframe(key="active_products_table")
+    assert list(active_table.value.columns)[:5] == [
         "barcode",
         "componentcode",
         "process_code",
         "traycode",
         "tray_slot",
     ]
-    rows = at.dataframe[0].value
+    rows = active_table.value
     assert len(rows) == 2
     assert set(rows["traycode"]) == {"T02001"}
     assert set(rows["barcode"]) == set(barcodes)
 
-    assert "删除" not in at.dataframe[0].value.columns
+    assert "删除" not in active_table.value.columns
 
 
 def test_active_products_ignores_stale_selection_after_filter(client, workbench_seeded):
@@ -705,7 +708,7 @@ def test_active_products_ignores_stale_selection_after_filter(client, workbench_
         str(UI_DIR / "workbench_app.py"),
         default_timeout=90,
     ).run()
-    at.session_state["workbench_tabs"] = "在制产品"
+    at.session_state["workbench_tabs"] = "在制与载具"
     at.session_state["active_products_table"] = {"selection": {"rows": [1]}}
     at.session_state["active_tray_filter"] = "不存在的托盘"
     at.run()
@@ -781,12 +784,12 @@ def test_terminal_result_keeps_only_reported_workpiece_status(
         params={"barcode": trigger["barcode"]},
     ).json()
     assert any(
-        row["device_id"] == "TEST-03" and row["note"] in {"test pass", "test fail"}
+            row["device_code"] == "TEST-03" and row["note"] in {"test pass", "test fail"}
         for row in trigger_flow
     )
-    assert all(row["device_id"] != "工件释放" for row in trigger_flow)
-    assert all(row["device_id"] != "托盘解绑" for row in trigger_flow)
-    assert all(row["device_id"] != "托盘解绑" for row in flow)
+    assert all(row["device_code"] != "工件释放" for row in trigger_flow)
+    assert all(row["device_code"] != "托盘解绑" for row in trigger_flow)
+    assert all(row["device_code"] != "托盘解绑" for row in flow)
 
 
 def test_tag_page_shows_only_flowing_trays(
@@ -824,11 +827,11 @@ def test_tag_page_shows_only_flowing_trays(
         str(UI_DIR / "workbench_app.py"),
         default_timeout=90,
     ).run()
-    at.session_state["workbench_tabs"] = "在制产品"
+    at.session_state["workbench_tabs"] = "在制与载具"
     at.run()
 
     assert not at.exception, [str(item.value) for item in at.exception]
-    rows = at.dataframe[0].value
+    rows = at.dataframe(key="active_products_table").value
     ending_rows = rows[rows["traycode"] == "T02003"]
     assert len(ending_rows) == 1
     bound_rows = rows[rows["traycode"] == "T02001"]

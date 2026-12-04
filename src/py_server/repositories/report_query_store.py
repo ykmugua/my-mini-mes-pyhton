@@ -7,7 +7,15 @@ from typing import Any, Iterator
 
 from .. import config, engine as eg
 from ..constants import BOARD_LOCK, BOARD_NORMAL, RESULT_FAIL, RESULT_PASS, TRUE_TEXT
+from ..quick_search import filter_rows as _quick_filter
 from . import master_data_repo, report_details_store
+
+REPORT_SEARCH_FIELDS = (
+    "test_no", "barcode", "component_code", "process_code", "step_no",
+    "device_code", "fixture_code", "unit_no", "program_name", "program_version",
+    "test_execute_time", "test_long_time", "result", "is_final_report",
+    "fail_count", "fail_test_steps", "create_time",
+)
 
 
 def report_engines() -> Iterator[tuple[str, Any]]:
@@ -61,7 +69,14 @@ def _step_for_station(station: str) -> tuple[str, str]:
 
 
 def list_report_index(barcode: str | None = None, step_no: str | None = None) -> list[dict]:
-    records = report_details_store.list_records(barcode=barcode)
+    return list_report_index_by_ids(record_ids=None, step_no=step_no)
+
+
+def list_report_index_by_ids(record_ids: list[int] | None, step_no: str | None = None) -> list[dict]:
+    """按流转明细关联的 test_record_id 精确读取测试报告。"""
+    if not record_ids:
+        return []
+    records = report_details_store.list_records_by_ids([int(value) for value in record_ids])
     rows = [_record_to_row(record) for record in records]
     return [row for row in rows if not step_no or row["step_no"] == step_no]
 
@@ -123,31 +138,26 @@ def filter_options() -> dict:
     }
 
 
-def query_reports(*, product: str | None = None, step_no: str | None = None,
-                  barcode: str | None = None,
-                  fixturecode: str | None = None, result: str | None = None,
-                  board_status: str | None = None, isfinalreport: str | None = None,
-                  last_report_device: str | None = None, limit: int = 200) -> list[dict]:
-    records = report_details_store.list_records(barcode=barcode, station=last_report_device, result=result, limit=limit)
+def query_reports(*, component_code: str | None = None, process_code: str | None = None,
+                  step_no: str | None = None, barcode: str | None = None,
+                  fixture_code: str | None = None, result: str | None = None,
+                  is_final_report: str | None = None, device_code: str | None = None,
+                  quick_search: str | None = None, limit: int = 200) -> list[dict]:
+    records = report_details_store.list_records(barcode=barcode, devicecode=device_code, result=result, limit=limit)
     rows = [_record_to_row(record) for record in records]
     filtered = []
     for row in rows:
         if step_no and row["step_no"] != step_no:
             continue
-        if product and row["component_code"] != product:
+        if component_code and row["component_code"] != component_code:
             continue
-        if fixturecode and row["fixture_code"] != fixturecode:
+        if process_code and row["process_code"] != process_code:
             continue
-        if isfinalreport and row["is_final_report"].lower() != str(isfinalreport).lower():
+        if fixture_code and row["fixture_code"] != fixture_code:
             continue
-        if board_status:
-            is_final = row["is_final_report"] == "true"
-            if board_status == BOARD_NORMAL and (row["result"] != RESULT_PASS or is_final):
-                continue
-            if board_status == BOARD_LOCK and row["result"] != RESULT_FAIL:
-                continue
-            if board_status == "final" and not is_final:
-                continue
+        if is_final_report and row["is_final_report"].lower() != str(is_final_report).lower():
+            continue
         filtered.append(row)
     filtered.sort(key=lambda row: (row["test_execute_time"], row["test_no"]), reverse=True)
+    filtered = _quick_filter(filtered, quick_search, REPORT_SEARCH_FIELDS)
     return filtered[:limit]

@@ -197,6 +197,22 @@ def seed_test_reports() -> None:
     flow_store.reset_all()
     # 新版外键要求测试报告关联的工件档案先存在。
     with with_conn() as conn:
+        component_codes = {str(report.get("componentcode") or "") for report, _ in reports}
+        for component_code in sorted(component_codes):
+            if not component_code:
+                continue
+            exists = conn.execute(
+                text("SELECT id FROM components WHERE component_code = :code"),
+                {"code": component_code},
+            ).fetchone()
+            if exists is None:
+                conn.execute(
+                    text(
+                        "INSERT INTO components (component_code, component_name, remark, enabled) "
+                        "VALUES (:code, :code, '', 1)"
+                    ),
+                    {"code": component_code},
+                )
         for report, _details in reports:
             flow_store.get_or_create_workpiece(
                 conn, report["barcode"], report["componentcode"], ""
@@ -329,6 +345,7 @@ def seed(reset: bool = False, with_demo: bool = False) -> None:
 def _seed_demo_runs() -> None:
     """按前道顺序上报一批今天的测试数据；包含 FAIL 与不可信数据。"""
     rng = random.Random(20261112)
+    demo_product = "P-1001"
     # 先让主力设备上报可信程序状态，保证正常测试结果能推进工件状态（PASS/FAIL）
     for index in range(1, 25):
         workpiece = f"WP-{index:04d}"
@@ -337,6 +354,7 @@ def _seed_demo_runs() -> None:
         services.report_test_result(
             workpiece=workpiece,
             device_id="TEST-01",
+            product=demo_product,
             test_item="上电电流",
             result=first,
             measured_value=f"{rng.uniform(0.8, 1.3):.3f}A",
@@ -350,6 +368,7 @@ def _seed_demo_runs() -> None:
         services.report_test_result(
             workpiece=workpiece,
             device_id="TEST-02",
+            product=demo_product,
             test_item="绝缘电阻",
             result=second,
             measured_value=f"{rng.uniform(80, 120):.1f}MΩ",
@@ -363,6 +382,7 @@ def _seed_demo_runs() -> None:
             services.report_test_result(
                 workpiece=workpiece,
                 device_id="TEST-03",
+                product=demo_product,
                 test_item="耐压",
                 result="PASS",
                 measured_value=f"{rng.uniform(1.4, 1.6):.2f}kV",
@@ -373,6 +393,7 @@ def _seed_demo_runs() -> None:
     services.report_test_result(
         workpiece="WP-LOCKED",
         device_id="TEST-01",
+        product=demo_product,
         test_item="上电电流",
         result="PASS",
         measured_value="1.021A",
@@ -382,6 +403,7 @@ def _seed_demo_runs() -> None:
     services.report_test_result(
         workpiece="WP-LOCKED",
         device_id="TEST-02",
+        product=demo_product,
         test_item="绝缘电阻",
         result="FAIL",
         measured_value="12.0MΩ",

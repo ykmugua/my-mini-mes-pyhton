@@ -73,7 +73,12 @@ def ui_report_index(
     step_no: str | None = Query(default=None),
 ) -> list[dict]:
     """执行 ui_report_index。"""
-    return report_query_store.list_report_index(barcode=barcode, step_no=step_no)
+    from ....repositories import flow_store
+
+    if barcode:
+        record_ids = flow_store.list_test_record_ids(barcode)
+        return report_query_store.list_report_index_by_ids(record_ids, step_no=step_no)
+    return []
 
 
 @router.get("/api/ui/product/report-details")
@@ -99,26 +104,28 @@ def ui_report_filter_options() -> dict:
 
 @router.get("/api/ui/product/report-query")
 def ui_report_query(
-    product: str | None = Query(default=None),
-    step_no: str | None = Query(default=None),
     barcode: str | None = Query(default=None),
-    fixturecode: str | None = Query(default=None),
+    component_code: str | None = Query(default=None),
+    process_code: str | None = Query(default=None),
+    step_no: str | None = Query(default=None),
+    device_code: str | None = Query(default=None),
+    fixture_code: str | None = Query(default=None),
     result: str | None = Query(default=None),
-    board_status: str | None = Query(default=None),
-    isfinalreport: str | None = Query(default=None),
-    last_report_device: str | None = Query(default=None),
+    is_final_report: str | None = Query(default=None),
+    quick_search: str | None = Query(default=None),
     limit: int = Query(default=200),
 ) -> list[dict]:
-    """按新版 test_records 字段查询测试报告。"""
+    """按新版 test_records 业务快照字段查询测试报告。"""
     return report_query_store.query_reports(
-        product=product,
-        step_no=step_no,
         barcode=barcode,
-        fixturecode=fixturecode,
+        component_code=component_code,
+        process_code=process_code,
+        step_no=step_no,
+        device_code=device_code,
+        fixture_code=fixture_code,
         result=result,
-        board_status=board_status,
-        isfinalreport=isfinalreport,
-        last_report_device=last_report_device,
+        is_final_report=is_final_report,
+        quick_search=quick_search,
         limit=limit,
     )
 
@@ -130,23 +137,22 @@ def ui_product_flow_overview(
     tray_code: str | None = Query(default=None),
     tray_slot: str | None = Query(default=None),
     last_test_device_id: str | None = Query(default=None),
+    last_test_device_code: str | None = Query(default=None),
     flow_status: str | None = Query(default=None),
     current_step: str | None = Query(default=None),
     process_code: str | None = Query(default=None),
-    componentcode: str | None = Query(default=None),
-    traycode: str | None = Query(default=None),
-    device: str | None = Query(default=None),
-    board_status: str | None = Query(default=None),
+    quick_search: str | None = Query(default=None),
 ) -> list[dict]:
     """执行 ui_product_flow_overview。"""
     return product_flow_store.list_overview(
         barcode=barcode,
-        componentcode=component_code or componentcode,
-        traycode=tray_code or traycode,
-        device=last_test_device_id or device,
-        board_status=flow_status or board_status,
+        componentcode=component_code,
+        traycode=tray_code,
+        device=last_test_device_code or last_test_device_id,
+        board_status=flow_status,
         current_step=current_step,
         tray_slot=tray_slot, process_code=process_code,
+        quick_search=quick_search,
     )
 
 

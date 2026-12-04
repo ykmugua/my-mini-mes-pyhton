@@ -76,8 +76,8 @@ def execute(
 ) -> dict:
     """整单入库（主子表）+ 汇总维护；同一 request_id 重复提交幂等。"""
     barcode = payload["barcode"].strip()
-    station = payload["station"].strip()
-    runtime_state.clear_testing(station)
+    devicecode = payload["devicecode"].strip()
+    runtime_state.clear_testing(devicecode)
     fixturecode = str(payload.get("fixturecode") or "/").strip() or "/"
     testunit_raw = str(payload.get("testunit") or "").strip()
     if testunit_raw == "/":
@@ -92,7 +92,7 @@ def execute(
     request_id = "|".join([
         barcode,
         payload["testexecutetime"].strip(),
-        station,
+        devicecode,
         payload["testlongtime"].strip(),
     ])
     result = payload["result"].strip().upper()
@@ -116,63 +116,53 @@ def execute(
     with with_conn() as conn:
         existing = report_repo.get_by_request_id(conn, request_id)
     if existing is not None:
-        return {
-            "success": True,
-            "workpiece": existing["barcode"],
-            "station": existing["station"],
-            "result": existing["result"],
-            "retest": False,
-            "request_id": request_id,
-            "duplicate": True,
-        }
+        raise UploadValidationError("测试报告重复")
 
-    # 严格解析：业务编号必须能反查到内部代理键；查不到直接失败，不自动建档。
+    # 严格解析：业务编号必须能反查到内部代理键；快照为 "/" 时视为无值，跳过反查。
+    def _lookup_required(conn, table, code_field: str, code: str, label: str):
+        code = str(code or "").strip()
+        if code == "/":
+            return None
+        row = conn.execute(select(table.c.id).where(table.c[code_field] == code)).fetchone()
+        if row is None:
+            raise UploadValidationError(f"{label} 未注册：{code}")
+        return int(row["id"])
+
     with with_conn() as conn:
-        component = conn.execute(
-            select(eg.components.c.id).where(eg.components.c.component_code == payload["componentcode"])
-        ).fetchone()
-        if component is None:
-            raise UploadValidationError(f"componentcode 未注册：{payload['componentcode']}")
+        component_id = _lookup_required(conn, eg.components, "component_code", payload["componentcode"], "componentcode")
+        if component_id is None:
+            raise UploadValidationError("componentcode 不能为 /")
+        device_id_internal = _lookup_required(conn, eg.devices, "device_code", devicecode, "devicecode")
+        if device_id_internal is None:
+            raise UploadValidationError("devicecode 不能为 /")
+        needle_bed_id = _lookup_required(conn, eg.needle_beds, "needle_bed_code", fixturecode, "fixturecode")
 
-        device = conn.execute(
-            select(eg.devices.c.id).where(eg.devices.c.device_code == station)
-        ).fetchone()
-        if device is None:
-            raise UploadValidationError(f"devicecode 未注册：{station}")
-
-        needle_bed = None
-        if fixturecode != "/":
-            needle_bed = conn.execute(
-                select(eg.needle_beds.c.id).where(eg.needle_beds.c.needle_bed_code == fixturecode)
+        program_name_raw = str(payload["programname"] or "").strip()
+        program_version_raw = str(payload["programversion"] or "").strip()
+        program_version_id = None
+        if program_name_raw != "/" and program_version_raw != "/":
+            program = conn.execute(
+                select(eg.programs).where(eg.programs.c.program_name == program_name_raw)
             ).fetchone()
-            if needle_bed is None:
-                raise UploadValidationError(f"fixturecode 未注册：{fixturecode}")
+            if program is None:
+                raise UploadValidationError(f"programname 未注册：{program_name_raw}")
+            program_version = conn.execute(
+                select(eg.program_versions.c.id).where(
+                    eg.program_versions.c.program_id == program["program_id"],
+                    eg.program_versions.c.program_version == program_version_raw,
+                )
+            ).fetchone()
+            if program_version is None:
+                raise UploadValidationError(f"programversion 未注册：{program_name_raw} {program_version_raw}")
+            program_version_id = int(program_version["id"])
 
-        program = conn.execute(
-            select(eg.programs).where(eg.programs.c.program_name == payload["programname"])
-        ).fetchone()
-        if program is None:
-            raise UploadValidationError(f"programname 未注册：{payload['programname']}")
-        program_version = conn.execute(
-            select(eg.program_versions.c.id).where(
-                eg.program_versions.c.program_id == program["program_id"],
-                eg.program_versions.c.program_version == payload["programversion"],
-            )
-        ).fetchone()
-        if program_version is None:
-            raise UploadValidationError(
-                f"programversion 未注册：{payload['programname']} {payload['programversion']}"
-            )
+    resolved_component_id = component_id
+    resolved_device_id = device_id_internal
+    resolved_needle_bed_id = needle_bed_id
+    resolved_program_version_id = program_version_id
 
-    resolved_component_id = int(component["id"])
-    resolved_device_id = int(device["id"])
-    resolved_needle_bed_id = int(needle_bed["id"]) if needle_bed is not None else None
-    resolved_program_version_id = int(program_version["id"])
-
-    device_id = station
     duration = _duration_seconds(payload["testlongtime"])
     now_ts = int(time.time())
-    step_info = report_route.step_for_station(station)
     active = None
     from ..repositories import workpiece_checkin_repo
 
@@ -184,6 +174,7 @@ def execute(
             overview = flow_store.get_overview_by_barcode(barcode, conn=flow_conn) or {}
             process_code = process_code or str(overview.get("process_code") or "")
             current_step = str(overview.get("current_step") or "")
+        step_info = None
         if process_code and current_step:
             route = workpiece_checkin_repo.find_process_route(flow_conn, process_code, current_step)
             if route is not None:
@@ -200,13 +191,25 @@ def execute(
             process_code = str((process or {}).get("process_code") or "")
         if not current_step and process_code:
             current_step = workpiece_checkin_repo.find_first_step(flow_conn, process_code)
-    # V1.4 上传协议不再携带 traycode；当前托盘只以 Flow 在制记录为准。
-    traycode = str((active or {}).get("traycode") or (active or {}).get("traycode") or MISSING_TRAYCODE)
+        if step_info is None and process_code and current_step:
+            route = workpiece_checkin_repo.find_process_route(flow_conn, process_code, current_step)
+            if route is not None:
+                step_info = {
+                    "step_no": current_step,
+                    "step_name": f"{process_code}-{current_step}",
+                    "success_next_step": str(route.get("success_next_step") or ""),
+                    "fail_next_step": str(route.get("fail_next_step") or NEXT_LOCK),
+                }
+    traycode = str((active or {}).get("traycode") or MISSING_TRAYCODE)
     step_no = str(step_info["step_no"]) if step_info else ""
     if not step_no:
         step_no = current_step
+
+    with with_conn() as conn:
+        resolved_process_id = _lookup_required(conn, eg.processes, "process_code", process_code, "process_code")
+        resolved_step_id = _lookup_required(conn, eg.steps, "step_no", step_no, "step_no")
+
     # 复测判定：同一条码已有测试记录即为复测
-    # 注意：内部单条上报只维护工件可信/联锁状态，不写 TestRecord。
     with with_conn() as conn:
         is_retest = report_repo.has_barcode(conn, barcode)
 
@@ -214,7 +217,7 @@ def execute(
     for detail in details:
         report_one(
             workpiece=barcode,
-            device_id=device_id,
+            device_id=devicecode,
             test_item=detail["TestItem"],
             result=RESULT_PASS if detail["TestResult"] == DETAIL_RESULT_PASS else RESULT_FAIL,
             measured_value=detail["MeasureValue"],
@@ -231,8 +234,8 @@ def execute(
         "request_id": request_id,
         "barcode": barcode,
         "componentcode": payload["componentcode"],
-        "component_id": resolved_component_id,
-        "station": station,
+            "component_id": resolved_component_id,
+        "devicecode": devicecode,
         "device_id": resolved_device_id,
         "fixturecode": fixturecode,
         "needle_bed_id": resolved_needle_bed_id,
@@ -246,6 +249,8 @@ def execute(
         "isfinalreport": is_final_report,
         "step_no": step_no,
         "process_code": process_code,
+        "process_id": resolved_process_id,
+        "step_id": resolved_step_id,
         "traycode": traycode,
         "created_at": db.utc_now_iso(),
     }
@@ -265,7 +270,7 @@ def execute(
     ]
     flow_status_now = db.utc_now_iso()
     with with_conn() as conn:
-        report_repo.insert_report(
+        test_record_id = report_repo.insert_report(
             conn, report=report, details=detail_rows
         )
         flow_store.refresh_overview_snapshot(conn, barcode=barcode)
@@ -299,7 +304,7 @@ def execute(
                 status=result,
                 locked=(result == RESULT_FAIL),
                 lock_reason=("测试失败" if result == RESULT_FAIL else None),
-                lock_device_id=station if result == RESULT_FAIL else None,
+                lock_device_id=devicecode if result == RESULT_FAIL else None,
                 now=flow_status_now,
             )
             flow_store.get_or_create_overview(
@@ -326,7 +331,8 @@ def execute(
                     else "IN_PROCESS" if board_status == BOARD_NORMAL
                     else "OFFLINE"
                 ),
-                device_id=station,
+                device_id=devicecode,
+                test_record_id=test_record_id,
                 note="test pass" if result == RESULT_PASS else "test fail",
                 occurred_at=flow_status_now,
             )
@@ -336,14 +342,14 @@ def execute(
         active_product_repo.upsert({
             "barcode": barcode,
             "componentcode": payload["componentcode"],
-        "component_id": resolved_component_id,
+            "component_id": resolved_component_id,
             "traycode": traycode,
             "tray_slot": str((active or {}).get("tray_slot") or "/"),
             "board_status": board_status,
             "process_code": str((active or {}).get("process_code") or ""),
             "current_step": effective_current_step,
             "next_step": active_next_step,
-            "last_report_device": station,
+            "last_report_device": devicecode,
             "last_report_note": "test pass" if result == RESULT_PASS else "test fail",
             "updated_at": db.utc_now_iso(),
         })
@@ -352,7 +358,7 @@ def execute(
     return {
         "success": True,
         "workpiece": barcode,
-        "station": station,
+        "devicecode": devicecode,
         "result": result,
         "retest": is_retest,
         "request_id": request_id,

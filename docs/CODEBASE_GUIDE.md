@@ -136,6 +136,8 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 - 产品流转查询、测试报告查询、报告明细、结束当前在制状态、工位操作台接口都在这里。
 - 复杂查询委托给 `repositories/report_query_store.py`。
+- 快速搜索表达式由 `quick_search.py` 统一解析；表达式中的空格会被剔除，支持 `barcode=123`、`!=`、`&&`、`||` 和括号组合。
+- 快速搜索支持空值条件，例如 `barcode=""`；查询页的问号气泡说明常用表达式写法。
 - 业务操作委托给 `services.py`。
 
 ### 5.3 业务入口层：`services.py`

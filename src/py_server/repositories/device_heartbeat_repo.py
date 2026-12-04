@@ -19,10 +19,7 @@ def _now_text(now_ts: int | None = None) -> tuple[int, str]:
 
 def touch(device_id: str, *, conn: Conn | None = None, now_ts: int | None = None) -> int:
     ts, text = _now_text(now_ts)
-    def _ensure_device(active: Conn) -> None:
-        resolve_device_id(active, device_id)
     if conn is not None:
-        _ensure_device(conn)
         internal_id, _ = resolve_device_id(conn, device_id)
         row = conn.execute(select(table).where(table.c.device_id == internal_id)).fetchone()
         if row is None:
@@ -31,14 +28,13 @@ def touch(device_id: str, *, conn: Conn | None = None, now_ts: int | None = None
             conn.execute(table.update().where(table.c.device_id == internal_id).values(last_seen_at=text, updated_at=text))
         return ts
     with with_conn() as own:
-        _ensure_device(own)
         return touch(device_id, conn=own, now_ts=ts)
 
 
 def last_seen_at(device_id: str, *, conn: Conn | None = None) -> int | None:
     def _read(active: Conn) -> int | None:
         try:
-            internal_id, _ = resolve_device_id(active, device_id, create=False)
+            internal_id, _ = resolve_device_id(active, device_id)
         except KeyError:
             return None
         row = active.execute(select(table.c.last_seen_at).where(table.c.device_id == internal_id)).fetchone()

@@ -108,3 +108,27 @@ class VariableUpdateIn(BaseModel):
     """VariableUpdateIn 类。"""
     type: str | None = None
     value: Any = None
+
+
+class LoginIn(BaseModel):
+    """UI 登录请求。"""
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class UserCreateIn(BaseModel):
+    """创建账号请求。"""
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+    display_name: str = ""
+
+
+class UserRoleIn(BaseModel):
+    """设置账号角色请求。"""
+    role: str = Field(min_length=1)
+
+
+class UserPasswordIn(BaseModel):
+    """重置密码请求。"""
+    password: str = Field(min_length=1)

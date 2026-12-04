@@ -12,15 +12,13 @@ from py_server.ui.page_workbench import render as render_workbench
 from py_server.ui.pages import process_config, registration_hub
 
 st.set_page_config(
-    page_title="旁路 MES · 产线测试数据",
+    page_title="产线MES管理系统",
     page_icon="🏭",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 common.init_session()
-# app_pages 页面使用 st.session_state.role（工程师/只读）
-st.session_state.setdefault("role", "工程师")
 common.render_sidebar()
 
 navigation = st.navigation(

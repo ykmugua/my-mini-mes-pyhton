@@ -7,8 +7,8 @@
 from __future__ import annotations
 
 # 权限
-ROLE_EDIT = "工程师"
-ROLE_VIEW = "只读"
+ROLE_EDIT = "engineer"
+ROLE_VIEW = "operator"
 
 # 启用选项
 ENABLED_YES = "是"
@@ -78,6 +78,15 @@ PAGE_TITLE_INTERLOCK = "工序联锁"
 QUERY_CONDITIONS_SECTION = "查询条件"
 QUERY_RESULTS_SECTION = "查询结果"
 QUERY_BUTTON = "查询"
+SELECTED_TEST_RECORD_SECTION = "测试记录总览"
+TEST_RECORD_DETAILS_SECTION = "测试记录明细"
+TEST_HISTORY_SECTION = "测试履历"
+LOCKED_WORKPIECES_SECTION = "已锁定工件"
+QUICK_SEARCH_HELP = (
+    "支持模糊匹配和表达式；表达式中的空格会被忽略。"
+    "示例：barcode=123、barcode=\"\"、component_code!=S100、"
+    "(barcode=123||barcode=345)&&result=PASS。"
+)
 CREATE_VARIABLE_SECTION = "新增变量"
 VARIABLE_LIST_SECTION = "变量列表"
 SAVE_VARIABLES_BUTTON = "保存变量"
@@ -97,6 +106,11 @@ INTERLOCK_CHECK_SECTION = "联锁状态自检"
 CHECK_INTERLOCK_BUTTON = "查询联锁状态"
 BOUND_TRAY_SECTION = "当前已绑定载具"
 BOUND_TRAY_UNBIND_BUTTON = "载具解绑"
+ACTIVE_AND_TRAY_SECTION = "在制与载具"
+ACTIVE_PRODUCTS_SECTION = "在制产品"
+WORKPIECE_DOWNLINE_BUTTON = "工件下线"
+VIEW_BY_WORKPIECE = "按工件"
+VIEW_BY_TRAY = "按载具"
 SELECT_PROCESS_LABEL = "选择工艺"
 STEP_FILTER_LABEL = "工序筛选"
 SELECT_DEVICE_LABEL = "选择设备"

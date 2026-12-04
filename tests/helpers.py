@@ -44,6 +44,7 @@ def push_result(
     product: str | None = "P-1001",
     measured_value: str | None = "1.0V",
     tested_at: str | None = None,
+    is_final_report: bool = False,
 ) -> dict:
     """通过 V1.3 整单接口上报一条测试结果（测试辅助）。"""
     passed = result == "PASS"
@@ -59,7 +60,7 @@ def push_result(
         "testexecutetime": _to_protocol_time(submitted_at),
         "testlongtime": "00:00:01.000",
         "result": result,
-        "isfinalreport": "false",
+        "isfinalreport": "true" if is_final_report else "false",
         "details": [
             {
                 "TestItem": test_item,

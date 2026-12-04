@@ -93,6 +93,11 @@ def test_program_history_newest_first_and_delete(client):
 
 
 def test_variable_device_read_write_logs(client):
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D-LOG','D-LOG',1)"))
     client.post("/api/ui/variables", json={"name": "log.test.value", "type": "int", "value": "5"})
     # device write (with device_id in body)
     r = client.post("/api/variable/log.test.value", json={"value": "9", "device_id": "D-LOG"})

@@ -36,9 +36,13 @@ def list_rules(conn: Conn | None = None) -> list[dict]:
 def replace_rules(conn: Conn, cleaned: list[dict]) -> None:
     conn.execute(delete(u))
     for row in cleaned:
+        try:
+            device_id = resolve_device_id(conn, str(row.get("device_id") or ""))[0]
+        except KeyError:
+            continue
         conn.execute(u.insert().values(
             component_code=row.get("product") or None,
-            device_id=resolve_device_id(conn, str(row.get("device_id") or ""))[0],
+            device_id=device_id,
             upstream_device_id=row.get("upstream_device_id"),
             remark=row.get("remark") or "",
         ))
@@ -61,7 +65,7 @@ def upstream_devices(conn: Conn, product: str, device_id: str) -> list[str]:
 
 def has_trusted_pass(conn: Conn, *, workpiece: str, device_id: str, product: str) -> bool:
     from . import report_details_store
-    records = report_details_store.list_records(barcode=workpiece, station=device_id, result="PASS", limit=1, conn=conn)
+    records = report_details_store.list_records(barcode=workpiece, devicecode=device_id, result="PASS", limit=1, conn=conn)
     return bool(records)
 
 

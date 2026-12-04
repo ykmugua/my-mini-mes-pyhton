@@ -1254,7 +1254,8 @@ def manual_inbound(
             "step_no": step_no,
             "next_step": _next_step_after_route(recipe["steps"], step_no),
             "device": "手动入站",
-            "note": f"手动入站（操作员：{operator}）",
+            "operator": operator,
+            "note": "手动入站",
         }
         for position, barcode in enumerate(cleaned_barcodes, start=1)
     ]

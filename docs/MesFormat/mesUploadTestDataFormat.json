@@ -1,11 +1,11 @@
 {
-  "barcode": "71202011752609010004567V8083",
-  "componentcode": "L120201091",
-  "devicecode": "39C0-L2-1F-DIP16-FCT01",
-  "fixturecode": "F1002",
+  "barcode": "123",
+  "componentcode": "C100",
+  "devicecode": "D100-1",
+  "fixturecode": "F100-1",
   "testunit": "1",
-  "programname": "TEST-DUT-001",
-  "programversion": "V0.0.2",
+  "programname": "Test_MAX_Program",
+  "programversion": "v0.0.0.1",
   "testexecutetime": "2025/4/22 13:55:35.123",
   "testlongtime": "00:00:06.300",
   "result": "FAIL",
@@ -33,5 +33,5 @@
       "TestEndTime": "13:55:41.423"
     }
   ],
-  "isfinalreport": "false"
+  "isfinalreport": "true"
 }

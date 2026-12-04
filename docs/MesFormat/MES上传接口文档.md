@@ -7,7 +7,7 @@
 |   **状态**   |                定稿                |
 | **适用对象** | 测试机台客户端 / MES 服务端对接开发 |
 
-> **总览说明：** 普通 string 字段空值用 `/` 代替；关键字段不允许用 `/` 绕过校验。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 枚举。上传接口不使用自定义请求头，业务幂等键由 `barcode + testexecutetime + devicecode + testlongtime` 组成。
+> **总览说明：** 普通 string 字段空值用 `/` 代替；用于反查内部 ID 的业务快照传 `/` 时视为无值，跳过反查且对应 ID 写 NULL；身份键 barcode/componentcode/devicecode 不允许 `/`。服务端原样接收普通报告字段，但会校验 `testexecutetime` 格式以及 `result`、`TestResult`、`isfinalreport` 枚举。上传接口不使用自定义请求头，业务幂等键由 `barcode + testexecutetime + devicecode + testlongtime` 组成。
 
 ---
 
@@ -213,7 +213,7 @@ barcode + testexecutetime + devicecode + testlongtime
 {
   "success": true,
   "code": "200",
-  "message": "测试报告上次成功",
+  "message": "测试报告上传成功",
   "data": null
 }
 ```
@@ -248,9 +248,9 @@ flowchart TD
     B -->|是| D{"success 为 true？"}
     D -->|是| E["业务成功"]
     D -->|否| F{"按 code 判定"}
-    F -->|50000 或 50300| G["可重试：复用同一业务幂等键"]
+    F -->|50000 或 50300| G["可重试：同一业务幂等键重复发送会返回上传失败"]
     F -->|4xxxx| H["数据问题：修数据后重发"]
-    F -->|409| I["重复提交：视为成功"]
+    F -->|409| I["重复报告：上传失败"]
 
     style A fill:#E3F2FD,stroke:#1565C0
     style B fill:#FFF3E0,stroke:#FF9800
@@ -269,12 +269,12 @@ flowchart TD
 
 | 场景                       |   是否重试   | 说明                      |
 | -------------------------- | :----------: | ------------------------- |
-| 网络异常 / 超时 / HTTP 5xx | **是** | 复用同一业务幂等键 |
-| `code=50000` / `50300` | **是** | 复用同一业务幂等键 |
+| 网络异常 / 超时 / HTTP 5xx | **是** | 同一业务幂等键重复发送会返回上传失败 |
+| `code=50000` / `50300` | **是** | 同一业务幂等键重复发送会返回上传失败 |
 | `code=4xxxx`             |      否      | 数据问题，修后重发        |
-| `code=409`（重复提交）   |      否      | 视为成功                  |
+| `code=400`（测试报告重复） |      否      | 修改/撤回重复报告后再发   |
 
-- **业务幂等键：** `barcode + testexecutetime + devicecode + testlongtime`，重试时保持不变。
+- **业务防重键：** `barcode + testexecutetime + devicecode + testlongtime`。已存在时返回 `测试报告上传失败：测试报告重复`。
 - 建议重试次数不超过 3 次，退避间隔 `1s / 2s / 3s`。
 
 > **注意：** 4xxxx 属于数据问题，重试不会改变结果；必须先修正数据再重新提交。

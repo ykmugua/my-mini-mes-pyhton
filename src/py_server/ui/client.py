@@ -307,43 +307,34 @@ def report_filter_options() -> dict:
 
 def report_query(
     *,
-    product: str | None = None,
-    step_no: str | None = None,
     barcode: str | None = None,
-    fixturecode: str | None = None,
+    component_code: str | None = None,
+    process_code: str | None = None,
+    step_no: str | None = None,
+    device_code: str | None = None,
+    fixture_code: str | None = None,
     result: str | None = None,
-    board_status: str | None = None,
-    isfinalreport: str | None = None,
-    last_report_device: str | None = None,
+    is_final_report: str | None = None,
+    quick_search: str | None = None,
+    limit: int | None = None,
 ) -> list[dict]:
-    """上报query。"""
+    """按业务快照字段查询测试报告。"""
     params = {}
-    if product:
-        params["product"] = product
-    if step_no:
-        params["step_no"] = step_no
-    if barcode:
-        params["barcode"] = barcode
-    if fixturecode:
-        params["fixturecode"] = fixturecode
-    if result:
-        params["result"] = result
-    if board_status:
-        params["board_status"] = board_status
-    if isfinalreport:
-        params["isfinalreport"] = isfinalreport
-    if last_report_device:
-        params["last_report_device"] = last_report_device
+    if barcode: params["barcode"] = barcode
+    if component_code: params["component_code"] = component_code
+    if process_code: params["process_code"] = process_code
+    if step_no: params["step_no"] = step_no
+    if device_code: params["device_code"] = device_code
+    if fixture_code: params["fixture_code"] = fixture_code
+    if result: params["result"] = result
+    if is_final_report: params["is_final_report"] = is_final_report
+    if quick_search: params["quick_search"] = quick_search
+    if limit: params["limit"] = limit
     return _request("GET", "/api/ui/product/report-query", params=params or None)
 
 
-def latest_report_traycodes() -> dict[str, str]:
-    """新版测试报告不保存托盘字段，返回空映射兼容旧调用。"""
-    return {}
-
-
 def report_details(record_id: str | int, step_no: str | None = None) -> list[dict]:
-    """按 test_records 主键读取测试明细。"""
+    """按测试记录主键读取测试明细。"""
     params = {"record_id": record_id}
     if step_no:
         params["step_no"] = step_no
@@ -356,9 +347,11 @@ def product_flow_overview(
     tray_code: str | None = None,
     tray_slot: str | None = None,
     last_test_device_id: str | None = None,
+    last_test_device_code: str | None = None,
     flow_status: str | None = None,
     current_step: str | None = None,
     process_code: str | None = None,
+    quick_search: str | None = None,
 ) -> list[dict]:
     """执行 product_flow_overview。"""
     params = {}
@@ -370,7 +363,9 @@ def product_flow_overview(
         params["tray_code"] = tray_code
     if tray_slot:
         params["tray_slot"] = tray_slot
-    if last_test_device_id:
+    if last_test_device_code:
+        params["last_test_device_code"] = last_test_device_code
+    elif last_test_device_id:
         params["last_test_device_id"] = last_test_device_id
     if flow_status:
         params["flow_status"] = flow_status
@@ -378,6 +373,8 @@ def product_flow_overview(
         params["current_step"] = current_step
     if process_code:
         params["process_code"] = process_code
+    if quick_search:
+        params["quick_search"] = quick_search
     return _request("GET", "/api/ui/product/flow-overview", params=params or None)
 
 
@@ -423,6 +420,39 @@ def product_route(component_code: str) -> dict:
 # -----------------------------------------------------------------------------
 # 工位操作台
 # -----------------------------------------------------------------------------
+def login(username: str, password: str) -> dict:
+    """登录 UI 账号。"""
+    return _request("POST", "/api/ui/users/login", json={"username": username, "password": password})
+
+
+def list_users() -> list[dict]:
+    """列出账号。"""
+    return _request("GET", "/api/ui/users")
+
+
+def create_user(username: str, password: str, role: str, display_name: str = "") -> dict:
+    """创建账号。"""
+    return _request(
+        "POST", "/api/ui/users",
+        json={"username": username, "password": password, "role": role, "display_name": display_name},
+    )
+
+
+def delete_user(username: str) -> None:
+    """删除账号。"""
+    _request("DELETE", f"/api/ui/users/{username}")
+
+
+def set_user_role(username: str, role: str) -> dict:
+    """设置账号角色。"""
+    return _request("PATCH", f"/api/ui/users/{username}/role", json={"role": role})
+
+
+def set_user_password(username: str, password: str) -> None:
+    """重置账号密码。"""
+    _request("PATCH", f"/api/ui/users/{username}/password", json={"password": password})
+
+
 def workbench_processes(component_code: str) -> list[dict]:
     """按产品型号列出启用工艺。"""
     return _request("GET", "/api/ui/workbench/processes", params={"product": component_code})

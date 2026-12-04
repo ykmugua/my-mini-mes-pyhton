@@ -51,10 +51,10 @@ def client(isolated):
 def bench(isolated):
     """演示主数据 + 前道关系 TEST-01 -> TEST-02 -> TEST-03。"""
     from py_server import seed, services
-
-    seed.seed(reset=True, with_demo=False)
     from sqlalchemy import text
     from py_server.repositories.base import with_conn
+
+    seed.seed(reset=True, with_demo=False)
     with with_conn() as conn:
         conn.execute(text("DELETE FROM variable_logs"))
         conn.execute(text("DELETE FROM variables"))

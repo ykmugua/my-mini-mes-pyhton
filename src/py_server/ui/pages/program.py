@@ -334,7 +334,9 @@ def _render_program_history(read_only: bool, programs: list[dict]) -> None:
 def render_page() -> None:
     """程序注册页：新增 / 当前运行程序 / 历史程序。"""
     master.ensure_master_data()
-    read_only = st.session_state.get("role", "工程师") == "只读"
+    from . import registry_helpers as helpers
+
+    read_only = not helpers.is_editable()
     programs: list[dict[str, Any]] = st.session_state.programs
     program_versions: list[dict[str, Any]] = st.session_state.program_versions
     version_options = available_program_versions(programs, program_versions)
@@ -470,8 +472,24 @@ def render_page() -> None:
         }
         edited_programs: pd.DataFrame | None = None
         if read_only:
-            display.dataframe(frame.drop(columns=[DISABLE_PROGRAM_BUTTON]), column_config=column_config,
-                         hide_index=True, width="stretch", alt="当前运行程序列表")
+            readonly_config = dict(column_config)
+            readonly_config.pop(DISABLE_PROGRAM_BUTTON, None)
+            for editable_column in ("程序名", "版本", "启用", "版本说明"):
+                base = column_config[editable_column]
+                readonly_config[editable_column] = type(base)(**{**base.__dict__, "disabled": True}) if hasattr(base, "__dict__") else base
+            edited_programs = display.data_editor(
+                frame.drop(columns=[DISABLE_PROGRAM_BUTTON]), column_config=readonly_config,
+                hide_index=True, num_rows="fixed", width="stretch",
+                alt="当前运行程序只读列表", key="program_readonly_editor",
+            )
+            checked = [str(row["程序名"]) for _, row in edited_programs.iterrows() if bool(row.get("选择"))]
+            cur = st.session_state.get("program_selected_name")
+            if checked and cur != checked[0]:
+                st.session_state["program_selected_name"] = checked[0]
+                st.rerun()
+            elif not checked and cur:
+                st.session_state.pop("program_selected_name", None)
+                st.rerun()
         else:
             edited_programs = display.data_editor(
                 frame, column_config=column_config, hide_index=True, num_rows="fixed",

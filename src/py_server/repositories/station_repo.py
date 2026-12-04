@@ -96,10 +96,6 @@ def list_fail_details(device_id: str, conn: Conn | None = None, limit: int = 50)
     ]
 
 
-def ensure_device(conn: Conn, device_id: str, name: str) -> None:
-    return None
-
-
 def apply_result(conn: Conn, **kwargs) -> None:
     return None
 

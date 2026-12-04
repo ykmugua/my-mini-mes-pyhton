@@ -41,7 +41,7 @@ def test_v1_upload_success_and_envelope(client, seeded_master):
     assert set(body) == {"success", "code", "message", "data"}
     assert body["success"] is True
     assert body["code"] == "200"
-    assert body["message"] == "测试报告上次成功"
+    assert body["message"] == "测试报告上传成功"
     assert body["data"] is None
 
 
@@ -52,19 +52,13 @@ def test_v1_upload_without_custom_headers(client, seeded_master):
     assert body["code"] == "200"
 
 
-def test_v1_upload_deduplicates_by_business_key(client, seeded_master):
+def test_v1_upload_rejects_duplicate_business_key(client, seeded_master):
     first = client.post("/api/v1/test-results", json=_payload()).json()
     second = client.post("/api/v1/test-results", json=_payload()).json()
     assert first["code"] == "200"
-    assert second["code"] == "200"
-
-
-def test_v1_upload_is_idempotent(client, seeded_master):
-    first = client.post("/api/v1/test-results", json=_payload()).json()
-    second = client.post("/api/v1/test-results", json=_payload()).json()
-    assert first["success"] is True
-    assert second["success"] is True
-    assert first["data"] is None
+    assert second["success"] is False
+    assert second["code"] == "400"
+    assert second["message"] == "测试报告上传失败：测试报告重复"
     assert second["data"] is None
 
 

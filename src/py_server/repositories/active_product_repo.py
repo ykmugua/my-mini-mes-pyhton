@@ -39,7 +39,13 @@ def upsert(row: dict[str, Any], *, conn: Conn | None = None) -> None:
         if tray_code is None:
             slot = None
         device_code = str(row.get("last_report_device") or "").strip() or None
-        current_device_id = resolve_device_id(active, device_code)[0] if device_code else None
+        from .flow_store import SYSTEM_ACTIONS
+        if device_code and device_code in SYSTEM_ACTIONS:
+            device_code = None
+        try:
+            current_device_id = resolve_device_id(active, device_code)[0] if device_code else None
+        except KeyError:
+            current_device_id = None
         values = {
             "workpiece_id": workpiece_id,
             "current_device_id": current_device_id,

@@ -146,7 +146,7 @@
 
 上传 V1.4 整单测试报告。接口不再使用自定义请求头。
 
-业务幂等键：
+业务防重键：
 
 ```text
 barcode + testexecutetime + devicecode + testlongtime
@@ -223,7 +223,7 @@ barcode + testexecutetime + devicecode + testlongtime
 {
   "success": true,
   "code": "200",
-  "message": "测试报告上次成功",
+  "message": "测试报告上传成功",
   "data": null
 }
 ```

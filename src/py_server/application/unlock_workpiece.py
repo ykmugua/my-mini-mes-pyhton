@@ -79,7 +79,7 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
                 "componentcode": active_row.get("componentcode") or wp_row.get("product") or "",
                 "board_status": "normal",
                 "current_step": resolved_step,
-                "last_report_device": "手动解锁",
+                "last_report_device": "",
                 "last_report_note": (note or reason or "unlock"),
                 "updated_at": now,
             }, conn=conn)
@@ -123,7 +123,7 @@ def execute(*, wp_row, operator: str, reason: str, confirmed: bool, now: str, ta
                 "board_status": "normal",
                 "process_code": process_code,
                 "current_step": str(target_step),
-                "last_report_device": "手动解锁",
+                "last_report_device": "",
                 "last_report_note": note or reason or "unlock reentry",
                 "updated_at": now,
             }, conn=conn)

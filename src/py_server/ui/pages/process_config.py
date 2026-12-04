@@ -98,7 +98,9 @@ def _request_resource_delete() -> None:
 def render_page() -> None:
     """渲染page。"""
     master.ensure_master_data()
-    read_only = st.session_state.get("role", "工程师") == "只读"
+    from . import registry_helpers as helpers
+
+    read_only = not helpers.is_editable()
     processes: list[dict[str, Any]] = st.session_state.get("processes", [])
     routes: list[dict[str, Any]] = st.session_state.get("process_routes", [])
     resources: list[dict[str, Any]] = st.session_state.get("process_step_resources", [])
@@ -213,8 +215,28 @@ def render_page() -> None:
         }
         edited: pd.DataFrame | None = None
         if read_only:
-            display.dataframe(frame.drop(columns=["删除"]), column_config=config, hide_index=True,
-                         width="stretch", alt="工艺列表")
+            readonly_config = dict(config)
+            readonly_config.pop("删除", None)
+            readonly_config["工艺号"] = st.column_config.TextColumn("工艺号", disabled=True, width="medium")
+            readonly_config["工艺名称"] = st.column_config.TextColumn("工艺名称", disabled=True, width="medium")
+            readonly_config["启用"] = st.column_config.CheckboxColumn("启用", disabled=True, width="small")
+            readonly_config["绑定组件"] = st.column_config.SelectboxColumn(
+                "绑定组件", options=component_options, disabled=True, width="medium"
+            )
+            readonly_config["备注"] = st.column_config.TextColumn("备注", disabled=True, width="large")
+            edited = display.data_editor(
+                frame.drop(columns=["删除"]), column_config=readonly_config, hide_index=True,
+                num_rows="fixed", width="stretch", alt="工艺列表只读视图",
+                key="process_readonly_editor",
+            )
+            checked = [str(row["工艺号"]) for _, row in edited.iterrows() if bool(row.get("选择"))]
+            cur = st.session_state.get("process_selected")
+            if checked and cur != checked[0]:
+                st.session_state["process_selected"] = checked[0]
+                st.rerun()
+            elif not checked and cur:
+                st.session_state.pop("process_selected", None)
+                st.rerun()
         else:
             edited = display.data_editor(
                 frame, column_config=config, hide_index=True, num_rows="fixed",
@@ -260,7 +282,7 @@ def render_page() -> None:
                 _save("processes", new_processes)
                 st.toast("工艺已保存")
                 st.rerun()
-        pending = st.session_state.get("pending_process_delete")
+        pending = None if read_only else st.session_state.get("pending_process_delete")
         if pending:
             target = next((x for x in processes if x["process_code"] == pending), None)
             if target is None:
@@ -285,21 +307,28 @@ def render_page() -> None:
                 "删除": "删除",
             } for r in sorted(cur_routes, key=lambda x: int(x.get("sequence_no") or 0))],
                 columns=["顺序号", "工序", "删除"])
-            edited_routes = display.data_editor(
-                route_frame, hide_index=True, num_rows="dynamic", width="stretch",
-                alt="工艺路线编辑器", key=f"route_editor_{selected}",
-                column_config={
-                    "顺序号": st.column_config.NumberColumn(
-                        "顺序号", min_value=1, step=1, required=True, width="small",
-                        help="串行路线按顺序号从小到大执行；下一工序由顺序推导。",
-                    ),
-                    "工序": st.column_config.SelectboxColumn("工序", options=step_nos, required=True),
-                    "删除": st.column_config.ButtonColumn(
-                        "删除", type="tertiary", on_click=_request_route_delete,
-                        key="route_delete_click", width="small",
-                    ),
-                },
-            )
+            if read_only:
+                display.dataframe(
+                    route_frame.drop(columns=["删除"]), hide_index=True, width="stretch",
+                    alt="工艺路线",
+                )
+                edited_routes = route_frame
+            else:
+                edited_routes = display.data_editor(
+                    route_frame, hide_index=True, num_rows="dynamic", width="stretch",
+                    alt="工艺路线编辑器", key=f"route_editor_{selected}",
+                    column_config={
+                        "顺序号": st.column_config.NumberColumn(
+                            "顺序号", min_value=1, step=1, required=True, width="small",
+                            help="串行路线按顺序号从小到大执行；下一工序由顺序推导。",
+                        ),
+                        "工序": st.column_config.SelectboxColumn("工序", options=step_nos, required=True),
+                        "删除": st.column_config.ButtonColumn(
+                            "删除", type="tertiary", on_click=_request_route_delete,
+                            key="route_delete_click", width="small",
+                        ),
+                    },
+                )
             if not read_only and st.button("保存工艺路线", key="save_process_routes"):
                 new_r = [
                     {
@@ -346,21 +375,28 @@ def render_page() -> None:
                 "转运载具型号": _split(res_by_step.get(str(r["step_no"]), {}).get("tray_models", "")),
                 "删除": "删除",
             } for r in cur_routes], columns=["工序", "程序", "可执行设备型号", "测试针床型号", "转运载具型号", "删除"])
-            edited_res = display.data_editor(
-                resource_frame, hide_index=True, num_rows="fixed", width="stretch",
-                alt="工序资源编辑器", key=f"res_editor_{selected}",
-                column_config={
-                    "工序": st.column_config.TextColumn("工序", disabled=True),
-                    "程序": st.column_config.SelectboxColumn("程序", options=program_names),
-                    "可执行设备型号": st.column_config.MultiselectColumn("可执行设备型号", options=device_models),
-                    "测试针床型号": st.column_config.MultiselectColumn("测试针床型号", options=needle_bed_models),
-                    "转运载具型号": st.column_config.MultiselectColumn("转运载具型号", options=tray_models),
-                    "删除": st.column_config.ButtonColumn(
-                        "删除", type="tertiary", on_click=_request_resource_delete,
-                        key="res_delete_click", width="small",
-                    ),
-                },
-            )
+            if read_only:
+                display.dataframe(
+                    resource_frame.drop(columns=["删除"]), hide_index=True, width="stretch",
+                    alt="工序资源",
+                )
+                edited_res = resource_frame
+            else:
+                edited_res = display.data_editor(
+                    resource_frame, hide_index=True, num_rows="fixed", width="stretch",
+                    alt="工序资源编辑器", key=f"res_editor_{selected}",
+                    column_config={
+                        "工序": st.column_config.TextColumn("工序", disabled=True),
+                        "程序": st.column_config.SelectboxColumn("程序", options=program_names),
+                        "可执行设备型号": st.column_config.MultiselectColumn("可执行设备型号", options=device_models),
+                        "测试针床型号": st.column_config.MultiselectColumn("测试针床型号", options=needle_bed_models),
+                        "转运载具型号": st.column_config.MultiselectColumn("转运载具型号", options=tray_models),
+                        "删除": st.column_config.ButtonColumn(
+                            "删除", type="tertiary", on_click=_request_resource_delete,
+                            key="res_delete_click", width="small",
+                        ),
+                    },
+                )
             if not read_only and st.button("保存工序资源", key="save_process_resources"):
                 new_res = [
                     {"process_code": selected, "step_no": str(row["工序"]),
@@ -377,6 +413,11 @@ def render_page() -> None:
     elif codes:
         st.info("请勾选上方工艺列表前面的勾选框查看工艺详情")
 
+    if read_only:
+        st.session_state.pop("pending_process_delete", None)
+        st.session_state.pop("pending_route_delete", None)
+        st.session_state.pop("pending_resource_delete", None)
+        return
     pending_route = st.session_state.get("pending_route_delete")
     if pending_route and pending_route.get("process_code") in codes:
         _confirm_delete_route(pending_route)

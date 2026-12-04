@@ -112,7 +112,6 @@ def _build_name(l1, l2, l3) -> str:
 def _render_add_form(editable: bool) -> None:
     """执行 render_add_form。"""
     if not editable:
-        st.info("只读角色不可新增变量。")
         return
     with st.form("var_create_form", clear_on_submit=False, border=False):
         l1, l2, l3 = _level_inputs("new_var", True)
@@ -244,11 +243,12 @@ def render() -> None:
     st.caption("最多三层的组/子组/键结构；支持在列表中直接编辑；设备按完整路径读写。")
     common.render_flash()
     common.render_readonly_notice()
-    editable = common.can_edit()
+    editable = common.can_edit_registered()
 
-    with st.container(border=True):
-        st.subheader(CREATE_VARIABLE_SECTION)
-        _render_add_form(editable)
+    if editable:
+        with st.container(border=True):
+            st.subheader(CREATE_VARIABLE_SECTION)
+            _render_add_form(editable)
 
     with st.container(border=True):
         st.subheader(VARIABLE_LIST_SECTION)

@@ -171,8 +171,8 @@ def dialect_insert(table):
     return sqlite.insert(table)
 
 
-def resolve_device_id(conn: Conn, device_code: str, *, create: bool = True) -> tuple[int, bool]:
-    """把外部设备编号解析为 devices.id，必要时自动建档。"""
+def resolve_device_id(conn: Conn, device_code: str) -> tuple[int, bool]:
+    """把外部设备编号解析为 devices.id；未注册设备直接报错，不自动建档。"""
     code = str(device_code or "").strip()
     if not code:
         raise ValueError("设备编号不能为空")
@@ -181,21 +181,7 @@ def resolve_device_id(conn: Conn, device_code: str, *, create: bool = True) -> t
     ).fetchone()
     if row is not None:
         return int(row["id"]), False
-    if not create:
-        raise KeyError(code)
-    conn.execute(engine.devices.insert().values(
-        device_code=code,
-        device_name=code,
-        device_model="",
-        enabled=1,
-        remark="",
-    ))
-    row = conn.execute(
-        select(engine.devices.c.id).where(engine.devices.c.device_code == code)
-    ).fetchone()
-    if row is None:
-        raise RuntimeError("设备建档失败")
-    return int(row["id"]), True
+    raise KeyError(code)
 
 
 def resolve_device_code(conn: Conn, device_id: int | str) -> str:
