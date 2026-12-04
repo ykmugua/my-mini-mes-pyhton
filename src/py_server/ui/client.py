@@ -146,6 +146,25 @@ def device_status(device_id: str) -> dict:
     return _request("GET", f"/api/ui/stations/{device_id}/status")
 
 
+def dashboard_devices() -> list[dict]:
+    """读取看板监控设备配置。"""
+    return _request("GET", "/api/ui/dashboard/devices")
+
+
+def save_dashboard_devices(devices: list[dict]) -> int:
+    """整表保存看板监控设备配置。"""
+    return _request("PUT", "/api/ui/dashboard/devices", json={"devices": devices})["count"]
+
+
+def set_dashboard_device_enabled(device_id: str, enabled: bool) -> dict:
+    """设置看板监控设备开启状态。"""
+    return _request(
+        "PATCH",
+        f"/api/ui/dashboard/devices/{device_id}/enabled",
+        json={"enabled": enabled},
+    )
+
+
 def station_fail_details(device_id: str, limit: int = 50) -> list[dict]:
     """通过 HTTP 读取单设备失败项明细。"""
     return _request("GET", f"/api/ui/stations/{device_id}/fail-details", params={"limit": limit})

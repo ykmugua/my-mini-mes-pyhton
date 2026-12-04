@@ -72,12 +72,12 @@ def test_dashboard_config_static():
     assert "redis" not in text.lower()
 
 
-def test_device_config_has_only_dashboard_fields():
-    """设备看板配置只保留展示与开启状态字段。"""
-    config = json.loads((ROOT / "config" / "device_config.json").read_text(encoding="utf-8"))
-    expected = {"device_id", "name", "step_no", "step_name", "enable"}
-    for device in config["devices"]:
-        assert set(device) == expected
+def test_dashboard_devices_table_fields():
+    """设备看板配置存于 mes.db 的 dashboard_devices 表。"""
+    src = (SRC / "repositories" / "dashboard_device_repo.py").read_text(encoding="utf-8")
+    assert "dashboard_devices" in src
+    for field in ("device_id", "name", "step_no", "step_name", "enable", "sort_order"):
+        assert field in src
 
 
 def test_dashboard_repo_sql_excludes_untrusted():

@@ -298,9 +298,11 @@ def list_overview(*, barcode: str | None = None, componentcode: str | None = Non
                 item["traycode"] = item["tray_code"]
                 item["tray_slot"] = str(latest_event.get("tray_slot") or "")
                 item["latest_event_device_code"] = event_device
+                item["last_test_device_code"] = event_device
                 item["last_event_type"] = str(latest_event.get("event_type") or "")
                 item["last_event_note"] = str(latest_event.get("note") or "")
                 item["updated_at"] = str(latest_event.get("occurred_at") or "")
+                item["last_test_at"] = str(latest_event.get("occurred_at") or "")
             if barcode and barcode not in str(item["barcode"]):
                 continue
             if componentcode and item["component_code"] != componentcode:

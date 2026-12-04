@@ -23,11 +23,29 @@ common.render_sidebar()
 
 navigation = st.navigation(
     [
-        st.Page(render_dashboard, title="测试数据看板", icon="📊", url_path="dashboard", default=True),
+        st.Page(
+            render_dashboard,
+            title="测试数据看板",
+            icon="📊",
+            url_path="dashboard",
+            default=True,
+        ),
         st.Page(render_workbench, title="工位操作台", icon="🛠️", url_path="workbench"),
-        st.Page(render_product_query, title="产品查询", icon="🔎", url_path="product_query"),
-        st.Page(registration_hub.render_page, title="注册配置", icon="🗂️", url_path="registry"),
-        st.Page(process_config.render_page, title="工艺配置", icon="⚙️", url_path="process_config"),
+        st.Page(
+            render_product_query, title="产品查询", icon="🔎", url_path="product_query"
+        ),
+        st.Page(
+            registration_hub.render_page,
+            title="注册配置",
+            icon="🗂️",
+            url_path="registry",
+        ),
+        st.Page(
+            process_config.render_page,
+            title="工艺配置",
+            icon="⚙️",
+            url_path="process_config",
+        ),
         st.Page(render_variables, title="开放性变量", icon="🔧", url_path="variables"),
     ]
 )

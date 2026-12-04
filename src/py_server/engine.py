@@ -50,6 +50,21 @@ users = Table(
 )
 
 
+dashboard_devices = Table(
+    "dashboard_devices", metadata,
+    _pk(),
+    Column("device_id", Text, nullable=False, unique=True),
+    Column("name", Text, nullable=False),
+    Column("step_no", Text),
+    Column("step_name", Text),
+    Column("enable", Integer, nullable=False, default=1, server_default="1"),
+    Column("sort_order", Integer, nullable=False, default=0, server_default="0"),
+    Column("created_at", Text, nullable=False, default="", server_default=""),
+    Column("updated_at", Text, nullable=False, default="", server_default=""),
+    CheckConstraint("enable IN (0, 1)"),
+)
+
+
 components = Table(
     "components", metadata,
     _pk(),

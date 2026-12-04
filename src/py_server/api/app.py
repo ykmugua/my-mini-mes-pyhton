@@ -5,12 +5,14 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from .. import config, db
 from .routers.common import interlock, variable
 from .routers.device import control, program, test_result, workpiece_check_in
-from .routers.ui import dashboard, master_data, product_query, users
+from .routers.ui import dashboard, dashboard_devices, master_data, product_query, users
 from ..services import ServiceError
 
 
@@ -27,7 +29,22 @@ app = FastAPI(
     version="0.1.0",
     description="设备乙方内部使用：程序下发、测试结果上报、工序锁、开放变量。",
     lifespan=lifespan,
+    docs_url=None,
 )
+
+app.mount("/static/swagger", StaticFiles(directory=config.swagger_static_dir()), name="swagger_static")
+
+
+@app.get("/docs", include_in_schema=False)
+def swagger_docs():
+    """本地 Swagger UI；JS/CSS/favicon 均由本服务提供，不依赖外网 CDN。"""
+    return get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title=f"{app.title} - Swagger UI",
+        swagger_js_url="/static/swagger/swagger-ui-bundle.js",
+        swagger_css_url="/static/swagger/swagger-ui.css",
+        swagger_favicon_url="/static/swagger/favicon.png",
+    )
 
 
 @app.exception_handler(ServiceError)
@@ -46,6 +63,7 @@ app.include_router(interlock.router)
 app.include_router(variable.router)
 # UI 接口
 app.include_router(dashboard.router)
+app.include_router(dashboard_devices.router)
 app.include_router(master_data.router)
 app.include_router(product_query.router)
 app.include_router(users.router)

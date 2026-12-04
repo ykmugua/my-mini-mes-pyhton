@@ -349,7 +349,7 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ### 8.1 GET `/api/device/enable`
 
-查询设备是否开启。状态来自 `config/device_config.json`，设备端不应直接读取配置文件。
+查询设备是否开启。状态来自 `mes.db` 的 `dashboard_devices` 表，设备端不应直接读取配置文件。
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |

@@ -21,8 +21,10 @@ def reset_for_tests() -> None:
 def init_db() -> None:
     """创建缺失的表（只做 create_all）。"""
     engine.init_schema()
+    from .repositories import dashboard_device_repo
     from .repositories import user_repo
 
+    dashboard_device_repo.migrate_from_json(config.legacy_device_config_path())
     user_repo.ensure_initial_users()
 
 

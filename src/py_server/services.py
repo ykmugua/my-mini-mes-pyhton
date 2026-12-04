@@ -63,16 +63,19 @@ class ServiceError(DomainError):
 
 class ValidationError(ServiceError):
     """ValidationError 类。"""
+
     status_code = 400
 
 
 class NotFoundError(ServiceError):
     """NotFoundError 类。"""
+
     status_code = 404
 
 
 class ConflictError(ServiceError):
     """ConflictError 类。"""
+
     status_code = 409
 
 
@@ -89,17 +92,12 @@ def _read():
 def device_enabled(device_id: str) -> dict:
     """查询设备开启状态；设备端只读取，不直接访问配置文件。"""
     device_id = _clean_text(device_id, "设备标识")
-    try:
-        data = json.loads(config.device_config_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ServiceError(f"读取设备配置失败：{exc}") from exc
-    for item in data.get("devices", []):
-        if str(item.get("device_id") or "") == device_id:
-            return {
-                "device_id": device_id,
-                "enabled": bool(item.get("enable", True)),
-            }
-    raise NotFoundError(f"设备 {device_id} 不在设备配置中")
+    from .repositories import dashboard_device_repo
+
+    enabled = dashboard_device_repo.is_enabled(device_id)
+    if enabled is None:
+        raise NotFoundError(f"设备 {device_id} 不在设备配置中")
+    return {"device_id": device_id, "enabled": enabled}
 
 
 @contextmanager
@@ -138,7 +136,11 @@ def _clean_sha256(value: Any, field: str = "SHA256") -> str:
 def _clean_url(value: Any) -> str:
     """执行 clean_url。"""
     text = _clean_text(value, "下载 URL", max_len=512)
-    if not (text.startswith("http://") or text.startswith("https://") or text.startswith("/")):
+    if not (
+        text.startswith("http://")
+        or text.startswith("https://")
+        or text.startswith("/")
+    ):
         raise ValidationError("下载 URL 需以 http://、https:// 或 / 开头")
     return text
 
@@ -164,7 +166,9 @@ def _binding_or_404(conn: Conn, device_id: str, product: str | None):
     return binding
 
 
-def _resolve_product(conn: Conn, device_id: str, product: str | None, workpiece_product: str | None) -> str:
+def _resolve_product(
+    conn: Conn, device_id: str, product: str | None, workpiece_product: str | None
+) -> str:
     """执行 resolve_product。"""
     if workpiece_product:
         return str(workpiece_product).strip()
@@ -189,12 +193,16 @@ def replace_bindings(rows: Iterable[dict]) -> int:
     for index, raw in enumerate(rows, start=1):
         device_id = _clean_text(raw.get("device_id"), f"第 {index} 行设备标识")
         product = _clean_text(raw.get("product"), f"第 {index} 行产品型号")
-        version = _clean_text(raw.get("program_version"), f"第 {index} 行程序版本", max_len=64)
+        version = _clean_text(
+            raw.get("program_version"), f"第 {index} 行程序版本", max_len=64
+        )
         download_url = _clean_url(raw.get("download_url"))
         sha256 = _clean_sha256(raw.get("sha256"), f"第 {index} 行 SHA256")
         key = (device_id, product)
         if key in seen:
-            raise ValidationError(f"第 {index} 行：设备 {device_id} + 产品 {product} 重复")
+            raise ValidationError(
+                f"第 {index} 行：设备 {device_id} + 产品 {product} 重复"
+            )
         seen.add(key)
         cleaned.append(
             {
@@ -224,7 +232,9 @@ def upsert_binding(device_id, product, program_version, download_url, sha256) ->
     }
 
 
-def publish_program_file(device_id, product, program_version, filename, content) -> dict:
+def publish_program_file(
+    device_id, product, program_version, filename, content
+) -> dict:
     """只保存程序文件，不创建设备-程序绑定。"""
     saved = program_files.save_program_file(
         device_id=device_id,
@@ -233,7 +243,11 @@ def publish_program_file(device_id, product, program_version, filename, content)
         filename=filename,
         content=content,
     )
-    return {"stored_path": saved["stored_path"], "url": saved["url"], "sha256": saved["sha256"]}
+    return {
+        "stored_path": saved["stored_path"],
+        "url": saved["url"],
+        "sha256": saved["sha256"],
+    }
 
 
 def record_program_pull(device_id: str, product: str | None) -> dict:
@@ -248,7 +262,9 @@ def record_program_pull(device_id: str, product: str | None) -> dict:
     }
 
 
-def report_program_status(device_id, product, reported_version, reported_sha256, sha256_ok=None) -> dict:
+def report_program_status(
+    device_id, product, reported_version, reported_sha256, sha256_ok=None
+) -> dict:
     """上报program_status。"""
     device_id = _clean_text(device_id, "设备标识")
     version = (reported_version or "").strip()
@@ -257,13 +273,15 @@ def report_program_status(device_id, product, reported_version, reported_sha256,
     with _read() as conn:
         binding = _try_binding(conn, device_id, product)
         count = _binding_count(conn, device_id)
-    trusted, reasons, resolved_product = _report_program_status_uc.evaluate_program_status(
-        binding=binding,
-        binding_count=count,
-        product=product,
-        reported_version=reported_version,
-        reported_sha256=reported_sha256,
-        sha256_ok=sha256_ok,
+    trusted, reasons, resolved_product = (
+        _report_program_status_uc.evaluate_program_status(
+            binding=binding,
+            binding_count=count,
+            product=product,
+            reported_version=reported_version,
+            reported_sha256=reported_sha256,
+            sha256_ok=sha256_ok,
+        )
     )
     return _report_program_status_uc.execute(
         device_id=device_id,
@@ -292,8 +310,13 @@ def program_drift() -> list[dict]:
         if not item["reported_version"]:
             reasons.append("设备未上报程序版本")
         elif item["reported_version"] != item["program_version"]:
-            reasons.append(f"版本 {item['reported_version']} ≠ 绑定 {item['program_version']}")
-        if item["reported_sha256"] and item["reported_sha256"].lower() != item["sha256"].lower():
+            reasons.append(
+                f"版本 {item['reported_version']} ≠ 绑定 {item['program_version']}"
+            )
+        if (
+            item["reported_sha256"]
+            and item["reported_sha256"].lower() != item["sha256"].lower()
+        ):
             reasons.append("校验和不一致")
         if item["program_ok"] == 0:
             reasons.append("设备自检校验失败")
@@ -315,7 +338,13 @@ def list_program_status_logs(limit: int = 50) -> list[dict]:
 # -----------------------------------------------------------------------------
 # 程序可信性 & 工序锁
 # -----------------------------------------------------------------------------
-def _evaluate_trust(conn: Conn, device_id: str, product: str | None, reported_version=None, reported_sha256=None):
+def _evaluate_trust(
+    conn: Conn,
+    device_id: str,
+    product: str | None,
+    reported_version=None,
+    reported_sha256=None,
+):
     """委托 application 的领域策略实现可信性判定。"""
     trusted, reason, binding = _report_test_result_uc.evaluate_trust(
         conn,
@@ -369,8 +398,18 @@ def _lock_workpiece(conn: Conn, workpiece, device_id, reason, now) -> None:
     )
 
 
-def report_test_result(*, workpiece, device_id, test_item, result, measured_value=None,
-                       program_version=None, program_sha256=None, product=None, tested_at=None) -> dict:
+def report_test_result(
+    *,
+    workpiece,
+    device_id,
+    test_item,
+    result,
+    measured_value=None,
+    program_version=None,
+    program_sha256=None,
+    product=None,
+    tested_at=None,
+) -> dict:
     """上报test_result。"""
     workpiece = _clean_text(workpiece, "工件码", max_len=128)
     device_id = _clean_text(device_id, "设备 ID")
@@ -411,7 +450,9 @@ def report_test_result(*, workpiece, device_id, test_item, result, measured_valu
         raise ValidationError(str(exc)) from exc
 
 
-def interlock_check(workpiece: str, device_id: str | None = None, product: str | None = None) -> dict:
+def interlock_check(
+    workpiece: str, device_id: str | None = None, product: str | None = None
+) -> dict:
     """执行 interlock_check。"""
     workpiece = _clean_text(workpiece, "工件码", max_len=128)
     with _read() as conn:
@@ -419,30 +460,44 @@ def interlock_check(workpiece: str, device_id: str | None = None, product: str |
         wp_row = _get_workpiece(flow_conn, workpiece)
         wp = Workpiece.from_row(wp_row) if wp_row else None
         from .repositories import flow_store
+
         last_unlock = flow_store.last_unlock(flow_conn, workpiece)
         if wp is not None and last_unlock:
             wp.manual_release_at = last_unlock["unlocked_at"]
             wp.unlock_by = last_unlock["operator"]
             wp.unlock_reason = last_unlock["reason"]
-        device_id = (device_id or "").strip() or ((wp.current_device or "") if wp else "")
-        wp_product = (wp_row.get("product") or wp_row.get("component_code")) if wp_row else None
+        device_id = (device_id or "").strip() or (
+            (wp.current_device or "") if wp else ""
+        )
+        wp_product = (
+            (wp_row.get("product") or wp_row.get("component_code")) if wp_row else None
+        )
         resolved_product = _resolve_product(conn, device_id, product, wp_product)
         requested_product = str(product).strip() if product else ""
         product_mismatch = (
             f"工件 {workpiece} 属于产品 {wp_row['product']}，与请求产品 {requested_product} 不一致"
-            if wp_row and wp_product and requested_product and requested_product != wp_product
+            if wp_row
+            and wp_product
+            and requested_product
+            and requested_product != wp_product
             else ""
         )
-        trusted, trust_reason, binding = _evaluate_trust(conn, device_id, resolved_product or None)
+        trusted, trust_reason, binding = _evaluate_trust(
+            conn, device_id, resolved_product or None
+        )
         if binding and not resolved_product:
             resolved_product = binding["product"]
         upstreams = _upstream_devices(conn, resolved_product, device_id)
         trusted_pass = tuple(
-            up for up in upstreams if _has_trusted_pass(conn, workpiece, up, resolved_product)
+            up
+            for up in upstreams
+            if _has_trusted_pass(conn, workpiece, up, resolved_product)
         )
         from .domain.trust.verdict import TrustReason, TrustVerdict
 
-        trust_verdict = TrustVerdict(trusted, TrustReason.OK if trusted else TrustReason.NO_REPORT)
+        trust_verdict = TrustVerdict(
+            trusted, TrustReason.OK if trusted else TrustReason.NO_REPORT
+        )
 
         decision = InterlockPolicy.evaluate(
             workpiece=wp,
@@ -481,17 +536,12 @@ def interlock_check(workpiece: str, device_id: str | None = None, product: str |
 def list_locked_workpieces() -> list[dict]:
     """列出工件锁与流转锁，并补充其在制上下文。"""
     locked = workpiece_repo.list_locked()
-    workpieces_by_barcode = {
-        str(item.get("workpiece") or ""): item
-        for item in locked
-    }
+    workpieces_by_barcode = {str(item.get("workpiece") or ""): item for item in locked}
     active_by_barcode = {
-        str(row.get("barcode") or ""): row
-        for row in active_product_repo.list_active()
+        str(row.get("barcode") or ""): row for row in active_product_repo.list_active()
     }
     overview_by_barcode = {
-        str(row.get("barcode") or ""): row
-        for row in product_flow_store.list_overview()
+        str(row.get("barcode") or ""): row for row in product_flow_store.list_overview()
     }
     barcodes = set(workpieces_by_barcode)
     barcodes.update(
@@ -514,37 +564,53 @@ def list_locked_workpieces() -> list[dict]:
         }
         active = active_by_barcode.get(barcode, {})
         traycode = str(active.get("traycode") or overview.get("traycode") or "/")
-        result.append({
-            **item,
-            "barcode": barcode,
-            "componentcode": str(
-                active.get("componentcode")
-                or overview.get("componentcode")
-                or item.get("product")
-                or ""
-            ),
-            "process_code": str(active.get("process_code") or overview.get("process_code") or ""),
-            "traycode": traycode or "/",
-            "tray_slot": str(active.get("tray_slot") or overview.get("tray_slot") or "/"),
-            "board_status": str(active.get("board_status") or overview.get("board_status") or "lock"),
-            "current_step": str(active.get("current_step") or overview.get("current_step") or ""),
-            "next_step": str(active.get("next_step") or ""),
-            "last_report_device": str(
-                active.get("last_report_device")
-                or overview.get("last_report_device")
-                or item.get("current_device")
-                or ""
-            ),
-            "last_report_note": str(
-                active.get("last_report_note") or overview.get("last_report_note") or ""
-            ),
-            "updated_at": str(active.get("updated_at") or overview.get("updated_at") or ""),
-            "active": bool(active),
-        })
+        result.append(
+            {
+                **item,
+                "barcode": barcode,
+                "componentcode": str(
+                    active.get("componentcode")
+                    or overview.get("componentcode")
+                    or item.get("product")
+                    or ""
+                ),
+                "process_code": str(
+                    active.get("process_code") or overview.get("process_code") or ""
+                ),
+                "traycode": traycode or "/",
+                "tray_slot": str(
+                    active.get("tray_slot") or overview.get("tray_slot") or "/"
+                ),
+                "board_status": str(
+                    active.get("board_status") or overview.get("board_status") or "lock"
+                ),
+                "current_step": str(
+                    active.get("current_step") or overview.get("current_step") or ""
+                ),
+                "next_step": str(active.get("next_step") or ""),
+                "last_report_device": str(
+                    active.get("last_report_device")
+                    or overview.get("last_report_device")
+                    or item.get("current_device")
+                    or ""
+                ),
+                "last_report_note": str(
+                    active.get("last_report_note")
+                    or overview.get("last_report_note")
+                    or ""
+                ),
+                "updated_at": str(
+                    active.get("updated_at") or overview.get("updated_at") or ""
+                ),
+                "active": bool(active),
+            }
+        )
     return result
 
 
-def unlock_workpiece(workpiece, operator, reason, confirmed=False, target_step=None, note=None) -> dict:
+def unlock_workpiece(
+    workpiece, operator, reason, confirmed=False, target_step=None, note=None
+) -> dict:
     """解锁workpiece。"""
     workpiece = _clean_text(workpiece, "工件码", max_len=128)
     operator = _clean_text(operator, "解锁人", max_len=64)
@@ -571,8 +637,13 @@ def unlock_workpiece(workpiece, operator, reason, confirmed=False, target_step=N
         }
     try:
         return _unlock_workpiece_uc.execute(
-            wp_row=wp_row, operator=operator, reason=reason, confirmed=confirmed, now=now,
-            target_step=target_step, note=note,
+            wp_row=wp_row,
+            operator=operator,
+            reason=reason,
+            confirmed=confirmed,
+            now=now,
+            target_step=target_step,
+            note=note,
         )
     except InvariantViolation as exc:
         raise ValidationError(str(exc)) from exc
@@ -593,7 +664,9 @@ def replace_upstream_rules(rows: Iterable[dict]) -> int:
     cleaned: list[dict] = []
     seen: set[tuple[str, str, str]] = set()
     for index, raw in enumerate(rows, start=1):
-        product = ("" if raw.get("product") is None else str(raw.get("product"))).strip()
+        product = (
+            "" if raw.get("product") is None else str(raw.get("product"))
+        ).strip()
         device_id = _clean_text(raw.get("device_id"), f"第 {index} 行设备标识")
         upstream = _clean_text(raw.get("upstream_device_id"), f"第 {index} 行前道设备")
         if device_id == upstream:
@@ -602,7 +675,9 @@ def replace_upstream_rules(rows: Iterable[dict]) -> int:
         if key in seen:
             raise ValidationError(f"第 {index} 行：配置重复")
         seen.add(key)
-        cleaned.append({"product": product, "device_id": device_id, "upstream_device_id": upstream})
+        cleaned.append(
+            {"product": product, "device_id": device_id, "upstream_device_id": upstream}
+        )
     with _tx() as conn:
         upstream_repo.replace_rules(conn, cleaned)
     return len(cleaned)
@@ -627,6 +702,7 @@ def device_status(device_id: str) -> dict:
     summary.setdefault("device_id", device_id)
     status = _device_status_uc.resolve_display_status(summary=summary, enabled=enabled)
     from .repositories import runtime_state
+
     if runtime_state.testing_since(device_id) is not None:
         status["status"] = constants.DEVICE_STATUS_TESTING
         status["show_timer"] = True
@@ -644,6 +720,7 @@ def record_test_start(*, device_id: str, workpiece: str | None = None) -> dict:
     """记录测试开始，将设备看板状态切换为测试中。"""
     device_id = _clean_text(device_id, "设备标识")
     from .repositories import runtime_state
+
     device_heartbeat_repo.touch(device_id)
     now_ts = runtime_state.mark_testing(device_id)
     return {
@@ -705,10 +782,12 @@ def dashboard_snapshot(device_filter: str | None = None) -> dict:
         "yield": (trusted_pass / tested) if tested else None,
         "by_device": by_device_rows,
         "fail_by_item": [
-            {"label": row["label"], "count": int(row["count"])} for row in snap["fail_by_item"]
+            {"label": row["label"], "count": int(row["count"])}
+            for row in snap["fail_by_item"]
         ],
         "fail_by_device": [
-            {"label": row["label"], "count": int(row["count"])} for row in snap["fail_by_device"]
+            {"label": row["label"], "count": int(row["count"])}
+            for row in snap["fail_by_device"]
         ],
         "latest": snap["latest"],
     }
@@ -768,12 +847,12 @@ def typed_variable_value(type_name: str, stored: str | None) -> str | int | bool
     if type_name == "int":
         try:
             return int(stored)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return stored
     if type_name == "float":
         try:
             return float(stored)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return stored
     if type_name == "bool":
         return str(stored).lower() == "true"
@@ -795,7 +874,9 @@ def _variable_public(row) -> dict:
 
 def list_variables(prefix: str = "") -> list[dict]:
     """列出variables。"""
-    return [_variable_public(row) for row in variable_repo.list_variables(prefix=prefix)]
+    return [
+        _variable_public(row) for row in variable_repo.list_variables(prefix=prefix)
+    ]
 
 
 def get_variable(name: str, device_id: str | None = None) -> dict:
@@ -809,8 +890,12 @@ def get_variable(name: str, device_id: str | None = None) -> dict:
         result = _variable_public(row)
         if device_id:
             variable_repo.insert_log(
-                conn, name=name, action="READ", device_id=device_id,
-                value=result["value"], now=db.utc_now_iso(),
+                conn,
+                name=name,
+                action="READ",
+                device_id=device_id,
+                value=result["value"],
+                now=db.utc_now_iso(),
             )
         return result
 
@@ -823,7 +908,9 @@ def add_variable(name: str, type_name: str, value: Any = None) -> dict:
     with _tx() as conn:
         if variable_repo.exists(conn, name):
             raise ConflictError(f"变量 {name} 已存在")
-        variable_repo.insert_variable(conn, name=name, type_name=type_name, stored=stored, now=now)
+        variable_repo.insert_variable(
+            conn, name=name, type_name=type_name, stored=stored, now=now
+        )
         row = variable_repo.get_variable_row(conn, name)
         return _variable_public(row)
 
@@ -838,10 +925,16 @@ def set_variable(name: str, value: Any, device_id: str) -> dict:
             raise NotFoundError(f"变量 {name} 不存在")
         stored = coerce_variable_value(row["type"], value)
         now = db.utc_now_iso()
-        variable_repo.update_variable(conn, name=name, stored=stored, device_id=device_id, now=now)
+        variable_repo.update_variable(
+            conn, name=name, stored=stored, device_id=device_id, now=now
+        )
         variable_repo.insert_log(
-            conn, name=name, action="WRITE", device_id=device_id,
-            value=stored, now=now,
+            conn,
+            name=name,
+            action="WRITE",
+            device_id=device_id,
+            value=stored,
+            now=now,
         )
         row = variable_repo.get_variable_row(conn, name)
         return _variable_public(variable_repo.public_row(conn, row))
@@ -853,7 +946,9 @@ def _validate_variable_name(name: str) -> str:
     if not name:
         raise ValidationError("变量名不能为空")
     if not _VARIABLE_NAME_RE.match(name):
-        raise ValidationError("变量名只能包含英文字母、数字、下划线、点和短横线，且以字母或下划线开头（长度 ≤ 64）")
+        raise ValidationError(
+            "变量名只能包含英文字母、数字、下划线、点和短横线，且以字母或下划线开头（长度 ≤ 64）"
+        )
     return name
 
 
@@ -900,7 +995,9 @@ def update_variable_def(name: str, *, type_name: str | None, value: Any) -> dict
         else:
             stored = coerce_variable_value(resolved_type, value)
         now = db.utc_now_iso()
-        variable_repo.update_variable_def(conn, name=name, type_name=resolved_type, stored=stored, now=now)
+        variable_repo.update_variable_def(
+            conn, name=name, type_name=resolved_type, stored=stored, now=now
+        )
         row = variable_repo.get_variable_row(conn, name)
         return _variable_public(row)
 
@@ -945,11 +1042,9 @@ def variables_tree_from_api(prefix: str = "") -> dict:
     return variables_tree(list_variables(prefix))
 
 
-
 def list_variable_logs(*, action: str | None = None, limit: int = 30) -> list[dict]:
     """列出variable_logs。"""
     return variable_repo.list_logs(action=action, limit=limit)
-
 
 
 # -----------------------------------------------------------------------------
@@ -1005,7 +1100,7 @@ def _route_sort_key(route: dict) -> tuple[int, int | str]:
     if sequence_no not in (None, ""):
         try:
             return (0, int(sequence_no))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pass
     step_no = str(route.get("step_no") or "")
     return (0, int(step_no)) if step_no.isdigit() else (1, step_no)
@@ -1016,11 +1111,17 @@ def _next_step_after_route(routes: list[dict], step_no: str) -> str:
     ordered = sorted(routes, key=_route_sort_key)
     for index, route in enumerate(ordered):
         if str(route.get("step_no")) == str(step_no):
-            return str(ordered[index + 1]["step_no"]) if index + 1 < len(ordered) else "END"
+            return (
+                str(ordered[index + 1]["step_no"])
+                if index + 1 < len(ordered)
+                else "END"
+            )
     return "END"
 
 
-def _workbench_recipe(conn: Conn, component_code: str, process_code: str | None = None) -> dict:
+def _workbench_recipe(
+    conn: Conn, component_code: str, process_code: str | None = None
+) -> dict:
     """执行 workbench_recipe。"""
     product = next(
         (
@@ -1046,16 +1147,24 @@ def _workbench_recipe(conn: Conn, component_code: str, process_code: str | None 
     process = None
     if process_code:
         process = next(
-            (item for item in processes if str(item.get("process_code")) == str(process_code)),
+            (
+                item
+                for item in processes
+                if str(item.get("process_code")) == str(process_code)
+            ),
             None,
         )
         if process is None:
-            raise ValidationError(f"工艺 {process_code} 不属于产品型号 {component_code} 或未启用")
+            raise ValidationError(
+                f"工艺 {process_code} 不属于产品型号 {component_code} 或未启用"
+            )
     elif len(processes) == 1:
         process = processes[0]
     else:
         codes = "、".join(str(item["process_code"]) for item in processes)
-        raise ValidationError(f"产品型号 {component_code} 绑定多个启用工艺，请选择工艺：{codes}")
+        raise ValidationError(
+            f"产品型号 {component_code} 绑定多个启用工艺，请选择工艺：{codes}"
+        )
 
     selected_process_code = str(process["process_code"])
     routes = sorted(
@@ -1094,9 +1203,7 @@ def _workbench_recipe(conn: Conn, component_code: str, process_code: str | None 
         {
             **route,
             "step_name": step_names.get(str(route.get("step_no")), ""),
-            "tray_models": tray_models_by_step.get(
-                str(route.get("step_no")), []
-            ),
+            "tray_models": tray_models_by_step.get(str(route.get("step_no")), []),
         }
         for route in routes
     ]
@@ -1127,7 +1234,8 @@ def workbench_processes(component_code: str) -> list[dict]:
     with _read() as conn:
         product = next(
             (
-                item for item in master_data_repo.list_products(conn)
+                item
+                for item in master_data_repo.list_products(conn)
                 if str(item.get("component_code")) == component_code
             ),
             None,
@@ -1168,7 +1276,10 @@ def manual_inbound(
         for index, value in enumerate(barcodes, start=1)
     ]
     raw_slots = list(tray_slots or [])
-    slots = [_clean_text(value, f"第 {index} 个仓位") for index, value in enumerate(raw_slots, start=1)]
+    slots = [
+        _clean_text(value, f"第 {index} 个仓位")
+        for index, value in enumerate(raw_slots, start=1)
+    ]
     if not cleaned_barcodes:
         raise ValidationError("入站条码不能为空")
     folded = [code.casefold() for code in cleaned_barcodes]
@@ -1178,11 +1289,7 @@ def manual_inbound(
     with _read() as conn:
         recipe = _workbench_recipe(conn, product, process_code)
         route = next(
-            (
-                item
-                for item in recipe["steps"]
-                if str(item.get("step_no")) == step_no
-            ),
+            (item for item in recipe["steps"] if str(item.get("step_no")) == step_no),
             None,
         )
         if route is None:
@@ -1190,12 +1297,12 @@ def manual_inbound(
                 f"工序 {step_no} 不属于产品 {product} 的工艺 "
                 f"{recipe['process']['process_code']}"
             )
-        allowed_models = {
-            model.casefold() for model in route["tray_models"]
-        }
+        allowed_models = {model.casefold() for model in route["tray_models"]}
         if not allowed_models:
             if not no_tray:
-                raise ValidationError(f"产品 {product} 的工序 {step_no} 未配置载具，不能扫描载具")
+                raise ValidationError(
+                    f"产品 {product} 的工序 {step_no} 未配置载具，不能扫描载具"
+                )
         else:
             if no_tray:
                 raise ValidationError("该工序配置了载具型号，请扫描载具号")
@@ -1232,7 +1339,9 @@ def manual_inbound(
             raise ConflictError(f"条码 {barcode} 已存在，不能重复入站")
 
     if not no_tray and not slots and active_product_repo.list_active(traycode=traycode):
-        raise ConflictError(f"载具 {traycode} 当前已绑定产品，请先解除载具绑定或指定仓位")
+        raise ConflictError(
+            f"载具 {traycode} 当前已绑定产品，请先解除载具绑定或指定仓位"
+        )
     if not no_tray and slots:
         occupied = {
             str(row.get("tray_slot") or "")
@@ -1250,7 +1359,9 @@ def manual_inbound(
             "traycode": traycode,
             "board_status": "normal",
             "process_code": resolved_process_code,
-            "tray_slot": slots[position - 1] if position - 1 < len(slots) else str(position),
+            "tray_slot": (
+                slots[position - 1] if position - 1 < len(slots) else str(position)
+            ),
             "step_no": step_no,
             "next_step": _next_step_after_route(recipe["steps"], step_no),
             "device": "手动入站",

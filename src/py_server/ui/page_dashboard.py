@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import time
 from datetime import datetime
-from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -32,9 +30,6 @@ DEFAULT_COLS = 6
 status_refresh_interval = "1s"
 step_refresh_interval = "5s"
 DASHBOARD_VIEW_TABS = "dashboard_view_tabs"
-
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DEVICE_CONFIG = PROJECT_ROOT / "config" / "device_config.json"
 
 STATUS_LABELS = {"空闲": "空闲", "测试中": "测试中", "通过": "通过", "失败": "失败", "禁用": "禁用"}
 STATUS_COLORS = {"空闲": "#888888", "测试中": "#4287f5", "通过": "#28a745", "失败": "#dc3545", "禁用": "#333333"}
@@ -74,7 +69,7 @@ def _confirm_mon_delete(dev: dict) -> None:
             _clear_mon_delete()
             st.rerun()
         if st.button("确认移除", type="primary", key="confirm_mon_del"):
-            current = json.loads(DEVICE_CONFIG.read_text(encoding="utf-8")).get("devices", [])
+            current = client.dashboard_devices()
             new_list = [d for d in current if d["device_id"] != dev["device_id"]]
             _save_config_devices(new_list)
             _clear_mon_delete()
@@ -101,35 +96,29 @@ COMPACT_CSS = """
 
 
 def _load_config_devices() -> list[dict]:
-    """从 config/device_config.json 读取要显示的设备。"""
+    """通过 FastAPI 读取看板监控设备配置。"""
     try:
-        data = json.loads(DEVICE_CONFIG.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        return list(client.dashboard_devices())
+    except client.ApiError as exc:
         st.error(f"读取设备配置失败：{exc}")
         return []
-    return list(data.get("devices", []))
 
 
 def _save_config_devices(devices: list[dict]) -> None:
     """执行 save_config_devices。"""
-    data = {"devices": devices}
-    DEVICE_CONFIG.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        client.save_dashboard_devices(devices)
+    except client.ApiError as exc:
+        st.error(f"保存设备配置失败：{exc}")
 
 
 def _set_device_enabled(device_id: str) -> None:
     """更新设备开启状态，保留其他配置项。"""
     enabled = bool(st.session_state.get(f"device_enabled_{device_id}", False))
     try:
-        data = json.loads(DEVICE_CONFIG.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        st.error(f"读取设备配置失败：{exc}")
-        return
-    devices = data.get("devices", [])
-    for device in devices:
-        if str(device.get("device_id") or "") == device_id:
-            device["enable"] = bool(enabled)
-            break
-    _save_config_devices(devices)
+        client.set_dashboard_device_enabled(device_id, enabled)
+    except client.ApiError as exc:
+        st.error(f"保存设备开启状态失败：{exc}")
 
 
 def _registered_devices() -> list[dict]:

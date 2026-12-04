@@ -6,8 +6,7 @@ from py_server import constants
 from py_server.application.device_status import resolve_display_status
 
 
-def test_disabled_has_priority(client, monkeypatch):
-    monkeypatch.setenv("MES_DEVICE_CONFIG_PATH", "config/device_config.json")
+def test_disabled_has_priority(client):
     state = resolve_display_status(
         summary={"device_id": "D1", "status": "通过", "status_since": 1},
         enabled=False,
@@ -83,14 +82,9 @@ def test_heartbeat_and_test_start_api(client, monkeypatch, tmp_path):
     from sqlalchemy import text
     from py_server.repositories.base import with_conn
 
-    config_path = tmp_path / "device_config.json"
-    config_path.write_text(
-        '{"devices":[{"device_id":"D1","name":"D1","enable":true}]}',
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("MES_DEVICE_CONFIG_PATH", str(config_path))
     with with_conn() as conn:
         conn.execute(text("INSERT INTO devices (device_code, device_name, enabled) VALUES ('D1','D1',1)"))
+        conn.execute(text("INSERT INTO dashboard_devices (device_id, name, enable, sort_order) VALUES ('D1','D1',1,1)"))
 
     beat = client.post("/api/device/heartbeat", json={"device_id": "D1"})
     assert beat.status_code == 200

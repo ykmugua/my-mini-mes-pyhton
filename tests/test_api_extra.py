@@ -17,14 +17,13 @@ def test_health(client):
     assert response.json()["status"] == "ok"
 
 
-def test_device_enable_from_config(client, tmp_path, monkeypatch):
-    config_path = tmp_path / "device_config.json"
-    config_path.write_text(
-        '{"devices":[{"device_id":"TEST-01","enable":true},{"device_id":"TEST-02","enable":false}]}',
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("MES_DEVICE_CONFIG_PATH", str(config_path))
-    config.device_config_path.cache_clear() if hasattr(config.device_config_path, "cache_clear") else None
+def test_device_enable_from_config(client):
+    from sqlalchemy import text
+    from py_server.repositories.base import with_conn
+
+    with with_conn() as conn:
+        conn.execute(text("DELETE FROM dashboard_devices"))
+        conn.execute(text("INSERT INTO dashboard_devices (device_id, name, enable, sort_order) VALUES ('TEST-01','TEST-01',1,1),('TEST-02','TEST-02',0,2)"))
 
     enabled = client.get("/api/device/enable", params={"device_id": "TEST-01"})
     assert enabled.status_code == 200

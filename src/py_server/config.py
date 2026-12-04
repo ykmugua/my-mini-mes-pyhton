@@ -40,9 +40,14 @@ def program_dir() -> Path:
     return path
 
 
-def device_config_path() -> Path:
-    """设备开启状态配置文件路径。"""
-    return _env_path("MES_DEVICE_CONFIG_PATH", PROJECT_ROOT / "config" / "device_config.json")
+def swagger_static_dir() -> Path:
+    """Swagger UI 本地静态资源目录，避免 FastAPI docs 依赖外网 CDN。"""
+    return Path(__file__).with_name("static") / "swagger"
+
+
+def legacy_device_config_path() -> Path:
+    """旧版设备看板配置文件路径，仅用于首次迁移。"""
+    return _env_path("MES_LEGACY_DEVICE_CONFIG_PATH", PROJECT_ROOT / "config" / "device_config.json")
 
 
 def timezone() -> ZoneInfo:

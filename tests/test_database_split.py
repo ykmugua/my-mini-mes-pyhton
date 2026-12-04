@@ -10,6 +10,7 @@ from py_server.repositories.base import with_conn
 
 EXPECTED_TABLES = {
     "users",
+    "dashboard_devices",
     "components", "processes", "steps", "process_routes", "process_step_resources",
     "devices", "trays", "needle_beds", "programs", "program_versions",
     "upstream_devices", "variables", "variable_logs", "device_heartbeats",
