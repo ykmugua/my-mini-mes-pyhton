@@ -816,3 +816,12 @@
 - **关联**：[ADR-4](architecture.md#adr-4)
 
 上传严格解析口径：业务编号必须反查内部代理键并同时写快照；查不到则上传失败并在 message 返回字段和值。占位值（fixturecode='/'; 推荐 testunit='/'）按可空处理，不自动创建主数据。programname+programversion 先按名称找 program_id，再按版本找 program_versions.id。
+
+- `program_versions.manifest_hash` 保存 manifestHash，作为程序内容指纹；`program_versions.sha256` 仅校验压缩包下载完整性。
+- 设备通过 `/api/program` 返回 manifestHash 决定是否更新，通过 `/programs/{filename}` 下载压缩包，通过 `/program-manifests/{filename}` 下载 manifest。
+
+- `program_versions` 字段顺序固定为：`id`, `program_id`, `program_version`, `manifest_hash`, `version_description`, `download_url`, `sha256`, `enabled`, `created_at`, `deleted`。旧库迁移会重建表以调整列顺序。
+- 程序注册页当前运行程序与历史版本列表按该顺序展示：`manifestHash` 紧跟版本，`SHA256` 放在下载地址后。
+
+- 程序发布接口只接收必填 `manifest_hash` 字符串；`manifest-sha256.json` 仅在 UI 上传时解析得到 hash，不再作为后端文件保存。
+- 程序注册页新增程序表单顺序：程序名、程序版本、manifest-sha256（必填）、版本说明、启用、程序压缩包、manifest JSON 辅助上传。上传 JSON 时通过 widget 回调回填 manifest 输入框，避免修改已实例化 widget key。

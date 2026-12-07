@@ -51,3 +51,9 @@ POST /api/device/test-start 的状态不再写入数据库，仅在当前 FastAP
 - flow_product_overview 快照来源按新版 Excel 修订：last_test_result/last_test_device_id/last_test_at 取该工件最新 test_records（按 create_time + id 排序），last_event_type/last_event_note 取最新 flow_product_route_logs（按 occurred_at + id 排序）。测试报告上传后与写入流转事件后均刷新快照；不改表结构、不重建现有数据。
 
 step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在制 current_step，其次 flow_product_overview.current_step，再按产品默认工艺第一道工序；入站事件 from_step=START，to_step=首工序；测试成功 to_step=下一工序或 END，测试失败 to_step=LOCK，from_step=当前工序。START/END/LOCK 作为内置流转工序自动写入 steps（enabled=0、remark=内置流转标记，不显示），并从 list_steps 中过滤。历史数据不回填。
+
+- `GET /api/program` 返回 `manifest_hash`、`manifest_url`，以及压缩包 `sha256`。
+- `POST /api/program/status` 以 `manifest_hash`/`manifestHash` 作为程序指纹上报；`sha256_ok` 仅表示设备自检/下载完整性结果。
+
+- `POST /api/ui/program/publish` 请求字段：`program_name`、`program_version`、`manifest_hash`、`version_description`、`enabled`、`file`。不再接收 manifest 文件，也不再返回 `manifest_url`。
+- `GET /api/program` 返回 `manifest_hash`，不再返回 `manifest_url`。

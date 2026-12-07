@@ -333,3 +333,6 @@ Excel 文件写入注意事项：不要用 `openpyxl` 读取修改（当前工�
 flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未写入托盘上下文且 list_flow 读取了错误的 tray_code 列名（实际是 traycode）。历史回填只限当前仍在制且历史托盘三列全空的记录。
 
 查询投影必须保留事实快照字段；unit_no 在 test_records 有值但 UI 空，根因是 report_query_store._record_to_row() 未投影 unit_no。
+
+- 程序上传必须同时提交压缩包和 `manifest-sha256.json`；manifest 解析和 `manifestHash` 校验必须在写文件前完成，避免留下无指纹的半上传文件。
+- 发布程序版本时，`program_versions.program_id` 写的是 `programs.program_id` 业务键，不是 `programs.id`；SQL 只能放在 repositories。
