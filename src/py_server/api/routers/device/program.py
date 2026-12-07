@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from .... import config, db, services
 from ....repositories.program_files import resolve_download
@@ -34,13 +34,15 @@ def get_program(
     device_id: str = Query(..., min_length=1),
     product: str | None = Query(default=None),
 ) -> dict:
-    """新版设计已移除设备程序绑定；该接口只保留兼容空响应。"""
+    """返回设备当前可用程序信息。"""
+    info = services.get_program_for_device(device_id, product)
     return {
         "device_id": device_id,
-        "product": product or "",
-        "program_version": "",
-        "download_url": "",
-        "sha256": "",
+        "product": info.get("product") or "",
+        "program_version": info.get("program_version") or "",
+        "download_url": info.get("download_url") or "",
+        "sha256": info.get("sha256") or "",
+        "manifest_hash": info.get("manifest_hash") or "",
         "last_pull_at": db.utc_now_iso(),
         "server_time": db.utc_now_iso(),
     }
@@ -53,7 +55,7 @@ def post_program_status(payload: ProgramStatusIn) -> dict:
         device_id=payload.device_id,
         product=payload.product,
         reported_version=payload.program_version,
-        reported_sha256=payload.sha256,
+        reported_manifest_hash=payload.manifest_hash,
         sha256_ok=payload.sha256_ok,
     )
 
@@ -90,13 +92,22 @@ def ui_program_status_logs(limit: int = 30) -> list[dict]:
 
 
 @router.post("/api/ui/program/publish")
-async def ui_publish_program(device_id: str, product: str, program_version: str, file) -> dict:
-    """执行 ui_publish_program。"""
+async def ui_publish_program(
+    program_name: str = Form(..., min_length=1),
+    program_version: str = Form(..., min_length=1),
+    manifest_hash: str = Form(..., min_length=1),
+    version_description: str = Form(""),
+    enabled: bool = Form(True),
+    file: UploadFile = File(...),
+) -> dict:
+    """新增程序：保存压缩包，并写入程序主数据/版本。"""
     content = await file.read()
     return services.publish_program_file(
-        device_id=device_id,
-        product=product,
+        program_name=program_name,
         program_version=program_version,
+        manifest_hash=manifest_hash,
+        version_description=version_description,
+        enabled=enabled,
         filename=file.filename or "program.bin",
         content=content,
     )

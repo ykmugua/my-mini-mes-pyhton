@@ -20,6 +20,10 @@ class ProgramStatusIn(BaseModel):
         default=None,
         validation_alias=AliasChoices("sha256", "program_sha256", "reported_sha256"),
     )
+    manifest_hash: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("manifest_hash", "manifestHash", "reported_manifest_hash"),
+    )
     sha256_ok: bool | None = Field(
         default=None,
         validation_alias=AliasChoices("sha256_ok", "checksum_ok", "verified"),

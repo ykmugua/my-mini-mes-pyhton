@@ -17,7 +17,7 @@ def _as_dict(row) -> dict:
 
 def list_rules(conn: Conn | None = None) -> list[dict]:
     def _query(active: Conn) -> list[dict]:
-        rows = rows_to_dicts(active.execute(select(u).order_by(u.c.id)).fetchall())
+        rows = rows_to_dicts(active.execute(select(u).where(u.c.deleted == 0).order_by(u.c.id)).fetchall())
         device_codes = {
             row["id"]: row["device_code"]
             for row in rows_to_dicts(active.execute(select(engine.devices)).fetchall())
@@ -34,18 +34,33 @@ def list_rules(conn: Conn | None = None) -> list[dict]:
 
 
 def replace_rules(conn: Conn, cleaned: list[dict]) -> None:
-    conn.execute(delete(u))
+    keep: set[int] = set()
     for row in cleaned:
         try:
             device_id = resolve_device_id(conn, str(row.get("device_id") or ""))[0]
         except KeyError:
             continue
-        conn.execute(u.insert().values(
+        existing = conn.execute(select(u.c.id).where(
+            u.c.device_id == device_id,
+            u.c.component_code == (row.get("product") or None),
+            u.c.upstream_device_id == (row.get("upstream_device_id") or ""),
+        )).fetchone()
+        values = dict(
             component_code=row.get("product") or None,
             device_id=device_id,
             upstream_device_id=row.get("upstream_device_id"),
             remark=row.get("remark") or "",
-        ))
+            deleted=0,
+        )
+        if existing is None:
+            conn.execute(u.insert().values(**values))
+            inserted = conn.inserted_primary_key
+            rule_id = int(inserted[0]) if inserted else 0
+        else:
+            rule_id = int(existing["id"])
+            conn.execute(u.update().where(u.c.id == rule_id).values(**values))
+        keep.add(rule_id)
+    conn.execute(u.update().where(u.c.id.notin_(keep)).values(deleted=1))
 
 
 def upstream_devices(conn: Conn, product: str, device_id: str) -> list[str]:

@@ -140,14 +140,15 @@ Swagger 文档见 `/docs`。常用接口：
 | --- | --- | --- |
 | GET | `/health` | 健康检查 |
 | GET | `/api/program` | 拉取程序元数据与下载地址 |
-| GET | `/programs/{filename}` | 下载程序文件 |
-| POST | `/api/program/status` | 上报程序版本/SHA256/自检结果 |
+| GET | `/programs/{filename}` | 下载程序压缩包 |
+| POST | `/api/program/status` | 上报程序版本/manifestHash/自检结果 |
 | POST | `/api/v1/test-results` | V1.4 整单测试上报（机台主接口） |
 | GET | `/api/ui/interlock-check` | 工件放行判定 |
-| GET/POST | `/api/variable/{name}` | 读取/写入开放变量 |
+| GET | `/api/open-variables/query` | 按点分路径查询开放变量 |
+| PATCH | `/api/open-variables/update` | 批量设置/删除开放变量 |
 | GET | `/api/device/enable` | 查询设备是否开启 |
 
-设备端最小 API 集：健康检查、程序元数据、程序文件下载、程序状态上报、放行判定、V1.4 报告上传、变量读写、设备开启状态查询。UI 接口不提供给设备端使用。
+设备端最小 API 集：健康检查、程序元数据、程序压缩包下载、程序状态上报、放行判定、V1.4 报告上传、变量读写、设备开启状态查询。UI 接口不提供给设备端使用。
 | GET | `/api/ui/master` | 页面主数据快照 |
 | GET | `/api/ui/product/flow-overview` | 工件流转查询 |
 | GET | `/api/ui/product/report-query` | 测试报告查询（单库 + step_no 筛选） |

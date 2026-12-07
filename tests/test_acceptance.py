@@ -137,30 +137,18 @@ def test_acceptance_5_dashboard_excludes_untrusted(client, bench):
 
 
 def test_acceptance_6_variables_roundtrip(client, bench):
-    """新增变量后设备能读到初始值；设备写入后数据层/页面数据可见。"""
-    created = services.add_variable("line_mode", "str", "AUTO")
-    assert created["value"] == "AUTO"
-
-    read = client.get("/api/variable/line_mode")
-    assert read.status_code == 200
-    assert read.json()["value"] == "AUTO"
-
-    written = client.post(
-        "/api/variable/line_mode",
-        json={"value": "MANUAL", "device_id": "TEST-02"},
+    """开放变量通过三层 JSON API 读写。"""
+    updated = client.patch(
+        "/api/open-variables/update",
+        json={"set": {"line_mode": "AUTO"}},
     )
-    assert written.status_code == 200
-    assert written.json()["value"] == "MANUAL"
-    assert written.json()["last_device"] == "TEST-02"
+    assert updated.status_code == 200
+    assert updated.json()["code"] == 0
+    assert updated.json()["data"] == {"line_mode": "AUTO"}
 
-    listed = services.list_variables()
-    assert listed[0]["name"] == "line_mode"
-    assert listed[0]["value"] == "MANUAL"
-
-    with pytest.raises(services.ConflictError):
-        services.add_variable("line_mode", "str", "other")
-    with pytest.raises(services.ValidationError):
-        services.add_variable("", "str", "x")
+    read = client.get("/api/open-variables/query", params={"path": "line_mode"})
+    assert read.status_code == 200
+    assert read.json() == {"code": 0, "data": "AUTO"}
 
 
 def test_acceptance_7_duplicate_report_is_rejected(client, bench):

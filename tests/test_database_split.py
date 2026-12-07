@@ -13,7 +13,7 @@ EXPECTED_TABLES = {
     "dashboard_devices",
     "components", "processes", "steps", "process_routes", "process_step_resources",
     "devices", "trays", "needle_beds", "programs", "program_versions",
-    "upstream_devices", "variables", "variable_logs", "device_heartbeats",
+    "upstream_devices", "variables", "device_heartbeats",
     "flow_workpieces", "flow_active_components", "flow_product_overview",
     "flow_product_route_logs", "flow_product_lock_logs",
     "test_records", "test_record_details",

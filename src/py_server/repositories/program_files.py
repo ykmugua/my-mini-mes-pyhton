@@ -11,18 +11,23 @@ from .. import config
 
 
 def save_program_file(
-    *, device_id: str, product: str, program_version: str, filename: str, content: bytes
+    *, program_name: str, program_version: str, filename: str, content: bytes,
 ) -> dict:
     """保存program_file。"""
     original = Path(filename).name if filename else "program.bin"
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", original) or "program.bin"
-    prefix = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{device_id}_{product}_{program_version}")
+    prefix = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{program_name}_{program_version}")
     stored_name = f"{prefix}_{safe_name}"
     target = config.program_dir() / stored_name
     target.write_bytes(content)
     sha256 = hashlib.sha256(content).hexdigest()
     url = f"{config.api_public_base()}/programs/{quote(stored_name)}"
-    return {"stored_name": stored_name, "stored_path": str(target), "url": url, "sha256": sha256}
+    return {
+        "stored_name": stored_name,
+        "stored_path": str(target),
+        "url": url,
+        "sha256": sha256,
+    }
 
 
 def resolve_download(filename: str) -> Path | None:

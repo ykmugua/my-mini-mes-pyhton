@@ -16,8 +16,8 @@
 | 程序状态 | POST | `/api/program/status` | 上报设备当前程序版本、SHA256、自检结果 |
 | 测试上报 | POST | `/api/v1/test-results` | 上传 V1.4 整单测试报告 |
 | 进站校验 | POST | `/api/workpiece/check-in` | 扫描产品后的只读进站资格校验 |
-| 开放性变量 | GET | `/api/variable/{name}` | 读取开放变量 |
-| 开放性变量 | POST | `/api/variable/{name}` | 写入开放变量 |
+| 开放变量 | GET | `/api/open-variables/query` | 按点分路径读取三层开放变量 |
+| 开放变量 | PATCH | `/api/open-variables/update` | 批量设置/删除三层开放变量 |
 | 设备状态 | GET | `/api/device/enable` | 查询设备是否允许开启 |
 | 设备状态 | POST | `/api/device/heartbeat` | 周期性上报设备在线心跳 |
 | 设备状态 | POST | `/api/device/test-start` | 上报测试开始，让看板显示测试中 |
@@ -73,7 +73,8 @@
   "product": "P-1001",
   "program_version": "v1.2.0",
   "download_url": "http://192.168.1.50:8000/programs/TEST-01_v1.2.0.zip",
-  "sha256": "64位SHA256",
+  "sha256": "压缩包SHA256（仅用于下载完整性校验）",
+  "manifest_hash": "manifestHash（用于判断程序内容是否变化）",
   "last_pull_at": "2026/11/27 09:00:00.000",
   "server_time": "2026/11/27 09:00:01.000"
 }
@@ -82,11 +83,17 @@
 主要错误：
 
 - `400`：参数为空，或设备绑定多个产品但未指定 `product`
-- 新版设计不保存设备/产品程序绑定，该接口返回兼容空响应
+- 404：程序主数据或程序版本不存在
+
+设备端更新判断：
+
+1. 用本地 `manifest-sha256.json` 的 `manifestHash` 与 `manifest_hash` 比较，相同则不下载。
+2. 不同则按 `download_url` 下载压缩包；`manifestHash` 已随程序元数据返回，无需从 MES 下载 manifest 文件。
+3. 下载完成后用 `sha256` 校验压缩包是否完整；该值不用于判断程序内容版本。
 
 ### 4.2 GET `/programs/{filename}`
 
-下载程序文件。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。
+下载程序压缩包。`filename` 取 `/api/program` 返回的 `download_url` 文件名部分。
 
 响应：二进制文件流，`Content-Disposition` 带原文件名。
 
@@ -105,7 +112,7 @@
   "device_id": "TEST-01",
   "product": "P-1001",
   "program_version": "v1.2.0",
-  "sha256": "64位SHA256",
+  "manifest_hash": "manifestHash",
   "sha256_ok": true
 }
 ```
@@ -117,7 +124,7 @@
 | `device_id` | string | 是 | 设备号 |
 | `product` | string | 否 | 产品型号 |
 | `program_version` | string | 否 | 当前加载版本；兼容 `version` / `reported_version` |
-| `sha256` | string | 否 | 当前程序 SHA256；兼容 `program_sha256` / `reported_sha256` |
+| `manifest_hash` | string | 否 | 当前程序 manifestHash；兼容 `manifestHash` / `reported_manifest_hash` |
 | `sha256_ok` | bool | 否 | 自检结果；兼容 `checksum_ok` / `verified` |
 | `reported_at` | datetime | 否 | 上报时间；兼容 `timestamp` / `loaded_at` |
 
@@ -131,9 +138,9 @@
   "can_produce": true,
   "reason": "",
   "binding_version": "v1.2.0",
-  "binding_sha256": "64位SHA256",
+  "binding_manifest_hash": "manifestHash",
   "reported_version": "v1.2.0",
-  "reported_sha256": "64位SHA256",
+  "reported_manifest_hash": "manifestHash",
   "checked_at": "2026/11/27 09:00:02.000"
 }
 ```
@@ -308,40 +315,48 @@ barcode + testexecutetime + devicecode + testlongtime
 
 ## 7. 开放性变量
 
-### 7.1 GET `/api/variable/{name}`
+开放变量以单个三层 JSON 文档维护，路径使用点分表示法，最多三层，不支持数组下标路径。
 
-读取变量。传入 `device_id` 时会记录 READ 日志。
+### 7.1 GET `/api/open-variables/query`
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `name` | path | 是 | 变量名 |
-| `device_id` | query | 否 | 读取设备号；建议传 |
+| `path` | query | 否 | 点分路径；不传返回完整 JSON |
 
-响应示例：
+成功响应：
 
 ```json
-{
-  "name": "line_mode",
-  "type": "str",
-  "value": "AUTO",
-  "updated_at": "2026/11/27 09:00:00.000"
-}
+{ "code": 0, "data": "hello" }
 ```
 
-### 7.2 POST `/api/variable/{name}`
+路径不存在：
 
-写入变量。
+```json
+{ "code": 404, "msg": "path \"a.b.xxx\" not found" }
+```
+
+### 7.2 PATCH `/api/open-variables/update`
 
 请求体：
 
 ```json
 {
-  "value": "MANUAL",
-  "device_id": "TEST-01"
+  "set": {
+    "a.b.c": "world",
+    "a.b.g": "新增字段",
+    "x.y.z": 999
+  },
+  "delete": ["a.e"]
 }
 ```
 
-`device_id` 为必填；兼容别名 `device` / `writer`。响应同读取变量。
+成功响应返回更新后的完整 JSON：
+
+```json
+{ "code": 0, "data": { "a": { "b": { "c": "world" } } } }
+```
+
+错误码：`0` 成功，`400` 参数错误，`404` 路径不存在，`500` 内部错误。
 
 ---
 
@@ -417,10 +432,11 @@ barcode + testexecutetime + devicecode + testlongtime
 2. GET  /api/device/enable             确认设备允许开启
 3. POST /api/device/heartbeat           启动后及周期上报在线
 4. GET  /api/program                   获取程序元数据
-5. GET  /programs/{filename}           下载程序文件
-6. POST /api/program/status             上报当前程序版本/SHA256/自检结果
+5. GET  /programs/{filename}           下载程序压缩包
+7. POST /api/program/status             上报当前程序版本/manifestHash/自检结果
 8. POST /api/device/test-start         放行通过后开始测试
-9. GET/POST /api/variable/{name}       按需读写开放变量
+9. GET /api/open-variables/query        按路径查询开放变量
+10. PATCH /api/open-variables/update    批量设置/删除开放变量
 10. POST /api/v1/test-results          上传整单测试结果
 ```
 
@@ -438,7 +454,7 @@ barcode + testexecutetime + devicecode + testlongtime
 - `/api/ui/product/*`
 - `/api/ui/interlock-check`
 - `/api/ui/workbench/*`
-- `/api/ui/variables/*`
+- `/api/ui/open-variables`
 - `/api/ui/dashboard`
 - `/api/ui/stations/*`
 - `/api/ui/unlock`

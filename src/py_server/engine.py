@@ -74,6 +74,7 @@ components = Table(
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("created_at", Text, nullable=False, default="", server_default=""),
     Column("updated_at", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
 
@@ -87,6 +88,7 @@ processes = Table(
     Column("remark", Text, nullable=False, default="", server_default=""),
     Column("created_at", Text, nullable=False, default="", server_default=""),
     Column("updated_at", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
 
@@ -97,6 +99,7 @@ steps = Table(
     Column("step_name", Text, nullable=False),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
 
@@ -109,6 +112,7 @@ process_routes = Table(
     Column("step_id", Integer, nullable=False),
     Column("step_no", Text, nullable=False),
     Column("created_at", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     UniqueConstraint("process_id", "sequence_no"),
     UniqueConstraint("process_id", "step_id"),
     CheckConstraint("sequence_no > 0"),
@@ -124,6 +128,7 @@ devices = Table(
     Column("device_model", Text),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
 
@@ -136,6 +141,7 @@ trays = Table(
     Column("capacity", Integer),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("capacity IS NULL OR capacity > 0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
@@ -150,6 +156,7 @@ needle_beds = Table(
     Column("unit_count", Integer, nullable=False, default=1, server_default="1"),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("unit_count > 0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
@@ -161,6 +168,7 @@ programs = Table(
     Column("program_name", Text, nullable=False),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     CheckConstraint("enabled IN (0, 1)"),
 )
 
@@ -169,11 +177,13 @@ program_versions = Table(
     _pk(),
     Column("program_id", Text, nullable=False),
     Column("program_version", Text, nullable=False),
+    Column("manifest_hash", Text),
     Column("version_description", Text),
-    Column("sha256", Text),
     Column("download_url", Text),
+    Column("sha256", Text),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("created_at", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     UniqueConstraint("program_id", "program_version"),
     CheckConstraint("enabled IN (0, 1)"),
     ForeignKeyConstraint(["program_id"], ["programs.program_id"], **_fk()),
@@ -188,6 +198,7 @@ process_step_resources = Table(
     Column("tray_models_json", Text),
     Column("needle_bed_models_json", Text),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     ForeignKeyConstraint(["route_step_id"], ["process_routes.id"], **_fk()),
     ForeignKeyConstraint(["program_version_id"], ["program_versions.id"], **_fk()),
 )
@@ -200,6 +211,7 @@ upstream_devices = Table(
     Column("device_id", Integer, nullable=False),
     Column("upstream_device_id", Text, nullable=False),
     Column("remark", Text, nullable=False, default="", server_default=""),
+    Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     ForeignKeyConstraint(["component_id"], ["components.id"], **_fk()),
     ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
 )
@@ -207,25 +219,12 @@ upstream_devices = Table(
 variables = Table(
     "variables", metadata,
     _pk(),
-    Column("name", Text, nullable=False, unique=True),
-    Column("type", Text, nullable=False),
-    Column("value", Text),
-    Column("last_device_id", Integer),
+    Column("key1", Text, nullable=False),
+    Column("key2", Text, nullable=False, default="", server_default=""),
+    Column("key3", Text, nullable=False, default="", server_default=""),
+    Column("value_json", Text, nullable=False),
     Column("updated_at", Text, nullable=False, default="", server_default=""),
-    ForeignKeyConstraint(["last_device_id"], ["devices.id"], **_fk()),
-)
-
-variable_logs = Table(
-    "variable_logs", metadata,
-    _pk(),
-    Column("variable_id", Integer, nullable=False),
-    Column("value", Text),
-    Column("device_id", Integer),
-    Column("device_code", Text),
-    Column("action", Text, nullable=False),
-    Column("created_at", Text, nullable=False, default="", server_default=""),
-    ForeignKeyConstraint(["variable_id"], ["variables.id"], **_fk()),
-    ForeignKeyConstraint(["device_id"], ["devices.id"], **_fk()),
+    UniqueConstraint("key1", "key2", "key3"),
 )
 
 device_heartbeats = Table(

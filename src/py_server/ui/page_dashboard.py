@@ -291,9 +291,9 @@ def _chart(data: dict):
 def _card_stats_signature(data: dict | None, display: dict | None) -> tuple:
     """柱状图重绘签名：统计值或显示状态变化时才刷新图表。"""
     data = data or {}
-    display = display or {}
+    status_info = display or {}
     return (
-        str(display.get("status") or ""),
+        str(status_info.get("status") or ""),
         int(data.get("total") or 0),
         int(data.get("first_pass") or 0),
         int(data.get("retest_pass") or 0),
@@ -304,11 +304,11 @@ def _card_stats_signature(data: dict | None, display: dict | None) -> tuple:
 @st.fragment(run_every=status_refresh_interval)
 def _render_card_status_fragment(device_id: str, container) -> None:
     """只刷新状态条与计时；不重建输入框、页签、图表和开关。"""
-    display = _read_display_status(device_id)
-    display_status = str(display.get("status") or "离线")
-    elapsed = display.get("elapsed")
+    status_info = _read_display_status(device_id)
+    display_status = str(status_info.get("status") or "离线")
+    elapsed = status_info.get("elapsed")
     with container:
-        if elapsed is None or not display.get("show_timer"):
+        if elapsed is None or not status_info.get("show_timer"):
             st.html(_status_block(display_status, 0, show_time=False))
         else:
             st.html(_status_block(display_status, int(elapsed), show_time=True))
@@ -318,9 +318,9 @@ def _render_card_status_fragment(device_id: str, container) -> None:
 def _render_chart_watch_fragment(device_id: str, applied_range) -> None:
     """只检测统计/状态签名；变化时触发一次完整重绘，不每秒重建卡片。"""
     chart_key = f"chart_sig_{device_id}"
-    display = _read_display_status(device_id)
+    status_info = _read_display_status(device_id)
     stats = _device_stats(device_id, applied_range)
-    signature = _card_stats_signature(stats, display)
+    signature = _card_stats_signature(stats, status_info)
     if st.session_state.get(chart_key) != signature:
         st.session_state[chart_key] = signature
         st.rerun()
@@ -344,8 +344,8 @@ def _render_card(device: dict, data: dict | None) -> None:
     # 不设固定高度，避免右侧滚动条
     with st.container(border=True):
         st.html(f'<div class="card-title">{name}</div>')
-        display = _read_display_status(device_id)
-        display_status = str(display.get("status") or "离线")
+        status_info = _read_display_status(device_id)
+        display_status = str(status_info.get("status") or "离线")
         barcode = (
             "无工件条码"
             if display_status in {"空闲", "离线", "禁用"} or not data.get("barcode")
@@ -362,7 +362,7 @@ def _render_card(device: dict, data: dict | None) -> None:
         with tab_stats:
             with st.container(height=TAB_BODY_H, border=False):
                 chart_key = f"chart_sig_{device_id}"
-                signature = _card_stats_signature(data, display)
+                signature = _card_stats_signature(data, status_info)
                 if st.session_state.get(chart_key) != signature:
                     st.session_state[chart_key] = signature
                 # 即使签名未变化也必须渲染，否则无数据/重绘后图表和文字会消失。

@@ -1,0 +1,298 @@
+{
+    "fileCount":  73,
+    "manifestHash":  "F4403C28644F0E84EB807D94A07E4272C6C1B5B71976B3C3FD5DE3747606C582",
+    "files":  [
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120200581-DX11-V2.6-25.29.03.tfseq",
+                      "sha256":  "9AD605B68A7374C388306095E256880D355ABCFE349543878E118772AAE40EF6"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120200581-DX11-V2.6-25.29.03原.tfseq",
+                      "sha256":  "2BED5565429DE08BAA0931433AA702725B71A43A48EE961105376B3CAEF95B79"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120201102-E371-A2-V3.1-26.36.01.tfseq",
+                      "sha256":  "06B2083A6C422F2B950CB8BDCEFE85C0A237F50AEF6E3E34FE833B4D2A99029A"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120201104-KO11-V2.6-26.24.01.tfseq",
+                      "sha256":  "DE4A8C739809A79F9F0AC21F816C1B42DBA6AC613C683977AF96979BBE2DE383"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120201104-KO11-V2.6-26.24.01原.tfseq",
+                      "sha256":  "394716CDB7FD6D0FDA25A69989C6D047EE63E2EC1DFE063D3FDCB86F644B9A53"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120201179-DX11-A2-V3.3-26.36.01.tfseq",
+                      "sha256":  "39324F27BCFC2B6535D6972FDA7EF7BC0AE46348381B72AC030F7A36BD761D31"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120201192-KO11-VA-V3.3-26.39.01.tfseq",
+                      "sha256":  "24F08F4E2AD534AFA7B61E6199EF4F47C2727531FDEF54068A27DED79917ECF2"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE-L120205082-DS11-S1-V3.3-26.36.01.tfseq",
+                      "sha256":  "D56A87E061ECBBB8D0E816BF09CBCDCF2A296A3F3AF4CBFCADA69BB8EDAF0D48"
+                  },
+                  {
+                      "path":  "ADCU-Lite/ADCU-LITE样件验证板.tfseq",
+                      "sha256":  "D1F21FF001053D5A77DB31CFCA3946578687DDD796F3DCFD020FBD780EE83BF3"
+                  },
+                  {
+                      "path":  "ADCU-Lite/Monitor.Config",
+                      "sha256":  "FC9A28F8F78BEB0B9DB26CE761987096DCE19722142CB93E9EF4B2CF925FD4F8"
+                  },
+                  {
+                      "path":  "ADCU-Lite/全量_L120200581_V2.4_25.29.03（作废，禁用）.tfseq",
+                      "sha256":  "B071D12F0D32E94DA4DD5868C5363618968B11375A108B01AD2C061DF31F1A0D"
+                  },
+                  {
+                      "path":  "ADCU-Lite-AI BOX/ADCU-LITE-L120201041-AI-BOX-V2.9-26.01.97.tfseq",
+                      "sha256":  "B60D218D9D7B1F21AA30A5951473E1BA02EE41BDAD071EC667B5AC106C3937D2"
+                  },
+                  {
+                      "path":  "ADCU-Lite-AI BOX/ADCU-LITE-L120201041-AI-BOX-V2.9-26.01.97原.tfseq",
+                      "sha256":  "A6CE45BEB3EAFAB3822AD07052919267B5281BC7154A0F9DF9287D506F3D1901"
+                  },
+                  {
+                      "path":  "ADCU-Lite-AI BOX/Monitor.Config",
+                      "sha256":  "7643B3B528E77DBE77481847210F4C30FAEB939A52B99FC33B37F7FC72F97DC7"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/2.5T_样件验证版MAX.tfseq",
+                      "sha256":  "8CA05CC874EA3A70CB311223F9B05097E0B4A20A3437FB911251C650587D6ABE"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU_MAX_2.5T_L120200901_V3.5_26.02.31.tfseq",
+                      "sha256":  "04D8738CFCA0A32244B67EA6DECD0B3FA46BA85ECB13A179E5EFDC0224B96484"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU_MAX_2.5T_L120200902_V3.5_26.02.31.tfseq",
+                      "sha256":  "9DC232235E559FF1EEB474270BCC94760CC5EDFCF97C2B3633BF51CB3A70FB45"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-2.5T-L120205062-EF1E-A2-MR-V6.7-26.39.03-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "4FEC5EB6E70E076B4177A435537333D416F0F3029C010578FC1AB9DDF523A988"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120200901-EF1E-A2-2.5T-V5.0-26.24.31-镁光UFS-三星DDR.tfseq",
+                      "sha256":  "5DF8647D09E7AA90AF85633F1D9EBE3F83D94CB1AF6C34DAEA5D4810F6B1C2FE"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120200902-EF1E-2.5T-V4.5-26.21.33-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "3767818B6CAD7B13EAC0D239DBCE2E72890C5CB3866A70AD70C0094B5BBE7916"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120200902-EF1E-A2-2.5T-V5.0-26.24.31-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "2EA75C92D6DD2CEB86A0CF6C040C7663CB17AF01516141C42090D7A24C96DDEB"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201031-DC1E-2.5T-V4.0-26.18.31-长鑫DDR数据转移.tfseq",
+                      "sha256":  "62E549E74D9DD197971BE99F32BEC5D0B2BCCF99C77617E119EB352AE8DE6EEF"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201031-DC1E-A3-2.5T-V5.0-26.22.33-三星UFS-长鑫DDR.tfseq",
+                      "sha256":  "4D4BC5BB55A8DB972D88CE8AD78F647B9C49A39AB98150C4409BEA5DD5F8E94E"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201076-CC1E-2.5T-V4.5-26.22.32-三星UFS-三星DDR.tfseq",
+                      "sha256":  "834843D6465405E7A95D498BD183A6DCDF1EC9A7CFAA4E69861CDE91D0FCD5EC"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201091-CC1E-2.5T-V5.0-26.22.32-三星UFS-长鑫DDR.tfseq",
+                      "sha256":  "BC5F6D722434CACFD0C670A39E58DE75757D6EB98D3AFD2C9AAA86A214194DF9"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201092-CX1E-2.5T-V4.2-26.19.51-三星UFS-长鑫DDR.tfseq",
+                      "sha256":  "423453EB9A25BB241F08C15C3414D313797D774A6DBAA4FAFC9AC4BB4D3E9985"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201133-DC1E-A3-2.5T-V5.9-26.34.32-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "97305966B9EE1CFB95F06486B1D7EB61759B7242958097F89C69FF394AA285EA"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201152-CX1E-A1-2.5T-V5.0-26.23.31-三星UFS-三星DDR.tfseq",
+                      "sha256":  "A99F73C3CC3364D4936FC03832AFFD3BFB5E9760B2BB92134982C67C31094AB1"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201153-DC1E-A3-2.5T-V4.8-26.22.33-三星UFS-三星DDR.tfseq",
+                      "sha256":  "2E52A982719B40214FDEC48FCCC313479FF2EE120B76DA7622D934187CB756EE"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201154-EF1E-A2-2.5T-V4.8-26.24.31-三星UFS-三星DDR.tfseq",
+                      "sha256":  "87D67F88F0EA9D84280C19047FD448F7C3134D8FA54D3BA38F8B1719D67170A3"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120201218-CX1E-A1-2.5T-V6.2-26.34.32-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "201F3D741567678CC2594FE8EFC34AABFCBD88A61354A9C69C4A8D904F80C4E2"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120205043-DC1E-A3-2.5T-V6.3-26.34.32-三星UFS-三星DDR.tfseq",
+                      "sha256":  "0E8DDBA855542B500C22205AEE4F24E51B545193F28499CBC33B6967645F52B0"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120205057-2.5T-CC1E-A1-V6.1-26.36.01-三星UFS-长鑫DDR.tfseq",
+                      "sha256":  "34DA9F93AE69B730BBCEDB21950248F2734F16B04E57F73E0C5702216429009E"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120205058-2.5T-CC1E-A1-V6.1-26.36.01-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "2DFBB13A78420CC5F6E8B6FF7B110A88BE5D992717AF2659367E9E16325E95DD"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120205104-2.5T-EF1E-A2-MR-V6.9-26.42.01-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "80A390EF6BCC56CE9939B5A496D4623D9BE2A4D9331DEF2EABBF0663B27C8737"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/ADCU-MAX-L120205106-2.5T-CX1E-A2-V6.9-26.40.01-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "7E88F5897050E95E98DD6B186BC5C8BC100A49E2F838FC81222CF46831E72FBC"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T/Monitor.Config",
+                      "sha256":  "73C6B64FD4D7D769FCB822EFD2A9BF13615D500923E1B54E5A072C7F3A4FA5EC"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T-T132A-路特斯/ADCU-MAX-L120200881-T132A-V4.1-26.5.08-镁光UFS-长鑫DDR.tfseq",
+                      "sha256":  "0A6E1D6DFC69432CE446D9B8CC6C10FFE0CB9F6882735C1E4A4D725A6DA14E47"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T-T132A-路特斯/ADCU-MAX-L120201175-T132A-O-V5.2-26.26.07-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "21116DCAFC44172CFBE864B7D0476818B8E1B646F29DE2819231B909FDC18354"
+                  },
+                  {
+                      "path":  "ADCU-MAX-2.5T-T132A-路特斯/ADCU-MAX-L120205062-EF1E-A2-MR-V6.2-26.W36.01-镁光UFS-镁光DDR.tfseq",
+                      "sha256":  "E6D9434D155455C5FDDB8A8F0A812355BCF85EAAC0A0B01B1A20EED8BA1AFBAE"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-3.0T-L120201134-DX1H-L2-V4.6-26.23.52-三星UFS-三星DDR.tfseq",
+                      "sha256":  "51E35E71DFFEC2B57DECC38D900119299CB2BD5DA891FB94BB6C42F780C042BF"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-3.0T-L120205066-EF2H-H7-V6.2-26.33.51-三星UFS-三星DDR.tfseq",
+                      "sha256":  "56BC08BD269736793262A248070107352AEEF80398BF2A8F724EEABC6086E03A"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120200900-3.0T-DX1H-A0-G-V4.6-26.23.02-三星DDR-镁光UFS.tfseq",
+                      "sha256":  "9D849CECAE86824894049DF416282835AA0619DCE1D3655CB6BFA0A8687DA0FE"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120200903-3.0T-DX1H-V3.8-26.13.51-镁光DDR.tfseq",
+                      "sha256":  "25E396A9BA548CF5993654E4DF116E1D5BE1B3586854E7BA8612E1F72330A991"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120201140-DX1H-V3.8-26.13.51-镁光UFS-三星DDR.tfseq",
+                      "sha256":  "85E4649F2F70C974C656A39526BEC73C024FE951517AD330A9A4074D24E5C49C"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120201164-3.0T-DX1H-A0-G-V4.9-26.24.03-三星UFS-三星DDR.tfseq",
+                      "sha256":  "69F46D4410258D6EB86D9BD714E38045EE2CAEC7094607F34C0C549FBABA0C44"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120201164-3.0T-DX1H-A0-G-V6.2-30.05.27-三星UFS-三星DDR.tfseq",
+                      "sha256":  "6D3FE51867295970F62A92C1B2B1D757908801DF0D103973E8AE6016EE808361"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120205042-DX1H-L2-3.0T-V6.3-26.38.02-三星UFS-三星DDR.tfseq",
+                      "sha256":  "3E007E58C89A30293D431D18C2EBF48A9BAC8BD55C7A86D035AAADC18C8D94FD"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/ADCU-MAX-L120205061-3.0T-DX1H-L2-V5.8-26.30.51-三星UFS-三星DDR.tfseq",
+                      "sha256":  "CDAE4E1784DB15A4E29D2D91E5890C84F5321A2736A0167BF8924601215FBCE9"
+                  },
+                  {
+                      "path":  "ADCU-MAX-3.0T/Monitor.Config",
+                      "sha256":  "EAA2B5AD1CF2152DB553F9CA40BF20F2AF8202B0859B06909E6218CE833B97C3"
+                  },
+                  {
+                      "path":  "ADCU-MAX-L946/ADCU-MAX-L946-镁光UFS-镁光DDR1.tfseq",
+                      "sha256":  "83F67384C3D9CEB345440234C0D4B1E869E936C68D1B6765B202B62EB9869E9C"
+                  },
+                  {
+                      "path":  "batFiles/sanity.bat",
+                      "sha256":  "6C69E9A7944501A5CE8C40DA2BF5872C72D47930B32F9E8EC45CA5FF58F48D68"
+                  },
+                  {
+                      "path":  "DDRFuseFilePath.ini",
+                      "sha256":  "040B848BE15BCC131D11EB5CA7A4ED7F385984848CB1009A1DAC5C636C0ABE45"
+                  },
+                  {
+                      "path":  "MESConfiguration.extcfg",
+                      "sha256":  "6B8D5A44419AF0D0665C06E3E00FDFB39BB73CC8A63CCD534B5C35F02A9FB808"
+                  },
+                  {
+                      "path":  "modules/1758DO操作.tfmod",
+                      "sha256":  "097360C78B425D140221576164FE115BFB4C75DFD52A2A08F2B41B5E0A267DFD"
+                  },
+                  {
+                      "path":  "modules/DG822波形发生器.tfmod",
+                      "sha256":  "399800DFAC05F8FC740946B4514FB0A05E56A7192439693D8D6828B72AD0BC68"
+                  },
+                  {
+                      "path":  "modules/DM3068万用表操作.tfmod",
+                      "sha256":  "D2F6B0FC75EEB9E6DEAB7C3E0939A564A14B4629C30193113C5A1BF1CF8BD4C9"
+                  },
+                  {
+                      "path":  "modules/Flexray通讯.tfmod",
+                      "sha256":  "607FAFF76B54F57E1FDBF32A9D0E154FE363A35EDB888D31B70D019848212096"
+                  },
+                  {
+                      "path":  "modules/N39240编程电源操作.tfmod",
+                      "sha256":  "A6F167497BCCBC5C3217906CD31BF7D3752C607ED9CD413AF4DEC8CD17B36292"
+                  },
+                  {
+                      "path":  "modules/NILIN通讯.tfmod",
+                      "sha256":  "6683C5F15501C0B4D1CE6FDCF15BBE5612D66B8BF71044BA8A4D00428270D5FE"
+                  },
+                  {
+                      "path":  "modules/PCAN通讯.tfmod",
+                      "sha256":  "7451A482F6AE840F98E5241FA6A61B33477AE8DD4685FCA722CF2079C918B2BA"
+                  },
+                  {
+                      "path":  "modules/串口通讯操作.tfmod",
+                      "sha256":  "84DBAC6B2B1912EB4E11C8C9BDF6EC7DA5620000BA25647FEE6F551746A67B70"
+                  },
+                  {
+                      "path":  "modules/极电数据处理.tfmod",
+                      "sha256":  "4DCB92E8E251FA30A0A6C791C41496522C3A772246F712F0A672615EB066E5AA"
+                  },
+                  {
+                      "path":  "modules/脚本.tfmod",
+                      "sha256":  "B5F3ACC23C00A0452A447BAF7E0E9F8BD148891213165DEAAFA407AE0A4E2854"
+                  },
+                  {
+                      "path":  "modules/通用.tfmod",
+                      "sha256":  "9FF58D94640BB9E452EC819CC19E48D26D9868EF3C5EFC0E488A90664829BF72"
+                  },
+                  {
+                      "path":  "modules/网络测试.tfmod",
+                      "sha256":  "E6942F0CC7312D70856555597976CDB21B91B5CCCA3EC1D796B47590A11BA556"
+                  },
+                  {
+                      "path":  "modules/压力传感器.tfmod",
+                      "sha256":  "BD6B1D0181F43FD5E5CE0D260AD41B3319B60EFA6D8261E063FC820946DDDCE3"
+                  },
+                  {
+                      "path":  "modules/以太网通讯.tfmod",
+                      "sha256":  "DDF70090F892791D519BB25052CD36CE29A8C3AD8F98324068FECA7F3AEFDAE6"
+                  },
+                  {
+                      "path":  "schemadata/database/jig.jigrec",
+                      "sha256":  "E8692C75E1C2063A0990F1913690F04F4DBCA9D4DC92DFF43098F615C6F60FDB"
+                  },
+                  {
+                      "path":  "schemadata/instrument/instrument.xml",
+                      "sha256":  "A78BA33C28482710D7238013E80CB470FE4E81EB9E5EADA2F5F64854E00C9616"
+                  },
+                  {
+                      "path":  "sha256-generator.ps1",
+                      "sha256":  "A97E181C2BD3A2C88C2DFD873BD9E2C00D5BA894DE4C0594528F9D81CB5D012A"
+                  },
+                  {
+                      "path":  "SyncProgramAccordingToLine.ini",
+                      "sha256":  "B74DDCE0D95BAEB70805D4FA5A147818C301EC613D237147D65D76D8C9CDCACA"
+                  },
+                  {
+                      "path":  "极电ADCU.tfproj",
+                      "sha256":  "C984FFF8BC33E80AE667F800AFD34607A1D04E594F3C9A93F7160E84556745BC"
+                  }
+              ]
+}

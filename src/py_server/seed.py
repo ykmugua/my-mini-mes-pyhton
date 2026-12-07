@@ -70,7 +70,6 @@ def _clear_all() -> None:
             engine.flow_product_overview,
             engine.flow_workpieces,
             engine.device_heartbeats,
-            engine.variable_logs,
             engine.variables,
             engine.upstream_devices,
             engine.process_step_resources,
@@ -311,7 +310,7 @@ def seed(reset: bool = False, with_demo: bool = False) -> None:
             device_id=device,
             product=product,
             reported_version=reported_version,
-            reported_sha256=binding["sha256"] if sha_ok else "0" * 64,
+            reported_manifest_hash=binding["sha256"] if sha_ok else "0" * 64,
             sha256_ok=sha_ok,
         )
 

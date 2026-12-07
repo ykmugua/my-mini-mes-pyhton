@@ -27,7 +27,8 @@ def list_devices(*, conn: Conn | None = None) -> list[dict]:
     """按展示顺序读取监控设备。"""
     def _query(active: Conn) -> list[dict]:
         rows = active.execute(
-            select(eg.dashboard_devices).order_by(eg.dashboard_devices.c.sort_order, eg.dashboard_devices.c.id)
+            select(eg.dashboard_devices)
+            .order_by(eg.dashboard_devices.c.sort_order, eg.dashboard_devices.c.id)
         ).fetchall()
         return [_public(row) for row in rows_to_dicts(rows)]
     if conn is not None:
@@ -39,11 +40,14 @@ def list_devices(*, conn: Conn | None = None) -> list[dict]:
 def replace_devices(rows: list[dict], *, conn: Conn | None = None) -> list[dict]:
     """整表替换看板监控设备配置。"""
     def _replace(active: Conn) -> list[dict]:
-        active.execute(delete(eg.dashboard_devices))
         now = db.utc_now_iso()
+        keep: set[str] = set()
         for order, row in enumerate(rows):
-            active.execute(eg.dashboard_devices.insert().values(
-                device_id=str(row.get("device_id") or "").strip(),
+            device_id = str(row.get("device_id") or "").strip()
+            if not device_id:
+                continue
+            keep.add(device_id)
+            values = dict(
                 name=str(row.get("name") or row.get("device_id") or "").strip(),
                 step_no=str(row.get("step_no") or ""),
                 step_name=str(row.get("step_name") or ""),
@@ -51,7 +55,18 @@ def replace_devices(rows: list[dict], *, conn: Conn | None = None) -> list[dict]
                 sort_order=int(row.get("sort_order") or order),
                 created_at=now,
                 updated_at=now,
-            ))
+            )
+            existing = active.execute(
+                select(eg.dashboard_devices.c.id).where(eg.dashboard_devices.c.device_id == device_id)
+            ).fetchone()
+            if existing is None:
+                active.execute(eg.dashboard_devices.insert().values(device_id=device_id, **values))
+            else:
+                active.execute(eg.dashboard_devices.update().where(eg.dashboard_devices.c.id == existing["id"]).values(**values))
+        active.execute(
+            eg.dashboard_devices.delete()
+            .where(eg.dashboard_devices.c.device_id.notin_(keep))
+        )
         return list_devices(conn=active)
     if conn is not None:
         return _replace(conn)
@@ -78,7 +93,9 @@ def is_enabled(device_id: str, *, conn: Conn | None = None) -> bool | None:
     """返回配置中的设备开启状态；设备不在配置中返回 None。"""
     def _read(active: Conn) -> bool | None:
         row = active.execute(
-            select(eg.dashboard_devices.c.enable).where(eg.dashboard_devices.c.device_id == device_id)
+            select(eg.dashboard_devices.c.enable).where(
+                eg.dashboard_devices.c.device_id == device_id,
+            )
         ).fetchone()
         if row is None:
             return None

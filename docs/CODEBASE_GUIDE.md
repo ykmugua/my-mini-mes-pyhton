@@ -114,7 +114,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 #### `api/routers/device/program.py`
 
 - `health()`：健康检查。
-- `download_program_file()`：下载程序文件，路径在 repository 中做安全校验。
+- `download_program_file()`：下载程序压缩包，路径在 repository 中做安全校验；manifest 文件不落盘。
 - `get_program()`：设备拉取程序兼容空响应；新版不再记录拉取日志。
 - `post_program_status()`：设备上报程序版本、SHA256、自检结果。
 - `/api/ui/*`：页面读取程序主数据、历史版本并发布程序文件；程序绑定/漂移为兼容空响应。
@@ -305,8 +305,8 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 配置库，保存：
 
 - 主数据：`steps`、`devices`、`trays`、`products`、`processes`、`process_routes`、`process_step_resources`；
-- 程序：`programs`、`program_versions`；程序绑定/拉取/状态日志按新版设计移除。
-- 变量：`variables`、`variable_logs`；
+- 程序：`programs`、`program_versions`；`program_versions.sha256` 只校验压缩包完整性，`manifest_hash` 用于判断程序内容是否变化。
+- 开放变量：只使用 `variables` 表，按 `key1/key2/key3` 存叶子 JSON 值；
 - 设备状态：`device_heartbeats`。
 
 ### `统一库 data/mes.db`

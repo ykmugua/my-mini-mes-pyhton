@@ -7,7 +7,7 @@ import hmac
 import os
 import secrets
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from .. import constants
 from .base import Conn, rows_to_dicts, with_conn, with_read_conn
@@ -99,13 +99,16 @@ def create_user(username: str, password: str, role: str, display_name: str = "")
     from .. import db
 
     with with_conn() as conn:
-        if conn.execute(select(eg.users.c.id).where(eg.users.c.username == username)).fetchone() is not None:
-            raise ValueError("账号已存在")
         now = db.utc_now_iso()
-        conn.execute(eg.users.insert().values(
+        existing = conn.execute(select(eg.users.c.id).where(eg.users.c.username == username)).fetchone()
+        if existing is not None:
+            raise ValueError("账号已存在")
+        values = dict(
             username=username, password_hash=hash_password(password), role=role,
             display_name=display_name, enabled=1, created_at=now, updated_at=now,
-        ))
+        )
+        if existing is None:
+            conn.execute(eg.users.insert().values(**values))
     return {"username": username, "role": role, "display_name": display_name, "enabled": True}
 
 

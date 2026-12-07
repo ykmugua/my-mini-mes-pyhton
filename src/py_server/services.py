@@ -34,11 +34,11 @@ from .repositories import (
     dashboard_repo,
     log_repo,
     master_data_repo,
+    open_variable_repo,
     program_files,
     product_flow_store,
     station_repo,
     upstream_repo,
-    variable_repo,
     product_query_repo,
     workpiece_repo,
 )
@@ -233,42 +233,77 @@ def upsert_binding(device_id, product, program_version, download_url, sha256) ->
 
 
 def publish_program_file(
-    device_id, product, program_version, filename, content
+    program_name, program_version, filename, content,
+    manifest_hash, version_description="", enabled=True,
 ) -> dict:
-    """只保存程序文件，不创建设备-程序绑定。"""
+    """保存程序压缩包，并把压缩包 SHA256 / manifestHash 写入程序版本。"""
+    manifest_hash = _clean_text(manifest_hash, "manifestHash").strip().upper()
+    if not manifest_hash:
+        raise ServiceError("manifestHash 不能为空")
     saved = program_files.save_program_file(
-        device_id=device_id,
-        product=product,
+        program_name=program_name,
         program_version=program_version,
         filename=filename,
         content=content,
     )
+    with _tx() as conn:
+        program_id = master_data_repo.find_program_business_id(conn, program_name) or str(program_name)
+        master_data_repo.create_program_for_publish(conn, program_id, program_name)
+        master_data_repo.upsert_program_version_for_publish(
+            conn, program_id, program_version,
+            sha256=saved["sha256"],
+            manifest_hash=manifest_hash,
+            download_url=saved["url"],
+            version_description=version_description or "",
+            enabled=enabled,
+        )
     return {
+        "program_id": program_id,
+        "program_name": program_name,
+        "program_version": program_version,
         "stored_path": saved["stored_path"],
         "url": saved["url"],
         "sha256": saved["sha256"],
+        "manifest_hash": manifest_hash,
     }
-
 
 def record_program_pull(device_id: str, product: str | None) -> dict:
-    """新版设计不保存程序绑定，返回兼容空记录。"""
+    """兼容旧调用：返回当前程序信息。"""
+    return get_program_for_device(device_id, product)
+
+
+def get_program_for_device(device_id: str, product: str | None) -> dict:
+    """读取当前启用的程序版本；设备端用 manifestHash 判断是否需要更新。"""
+    device_id = _clean_text(device_id, "设备标识")
+    with _read() as conn:
+        rows = master_data_repo.list_program_versions_for_device(conn, product)
+    if not rows:
+        return {
+            "device_id": device_id,
+            "product": product or "",
+            "program_version": "",
+            "sha256": "",
+            "manifest_hash": "",
+            "download_url": "",
+        }
+    row = rows[0]
+    download_url = row.get("download_url") or ""
     return {
-        "device_id": _clean_text(device_id, "设备标识"),
-        "product": product or "",
-        "program_version": "",
-        "download_url": "",
-        "sha256": "",
-        "last_pull_at": db.utc_now_iso(),
+        "device_id": device_id,
+        "product": product or row.get("program_name") or "",
+        "program_version": row.get("program_version") or "",
+        "sha256": row.get("sha256") or "",
+        "manifest_hash": row.get("manifest_hash") or "",
+        "download_url": download_url,
     }
 
-
 def report_program_status(
-    device_id, product, reported_version, reported_sha256, sha256_ok=None
+    device_id, product, reported_version, reported_manifest_hash=None, sha256_ok=None
 ) -> dict:
     """上报program_status。"""
     device_id = _clean_text(device_id, "设备标识")
     version = (reported_version or "").strip()
-    sha = (reported_sha256 or "").strip().lower()
+    manifest_hash = (reported_manifest_hash or "").strip().upper()
     now = db.utc_now_iso()
     with _read() as conn:
         binding = _try_binding(conn, device_id, product)
@@ -279,7 +314,7 @@ def report_program_status(
             binding_count=count,
             product=product,
             reported_version=reported_version,
-            reported_sha256=reported_sha256,
+            reported_manifest_hash=manifest_hash,
             sha256_ok=sha256_ok,
         )
     )
@@ -287,7 +322,7 @@ def report_program_status(
         device_id=device_id,
         product=product,
         reported_version=reported_version,
-        reported_sha256=reported_sha256,
+        reported_manifest_hash=manifest_hash,
         sha256_ok=sha256_ok,
         binding=binding,
         binding_count=count,
@@ -295,7 +330,7 @@ def report_program_status(
         trusted=trusted,
         resolved_product=resolved_product,
         version=version,
-        sha=sha,
+        manifest_hash=manifest_hash,
         now=now,
     )
 
@@ -794,150 +829,46 @@ def dashboard_snapshot(device_filter: str | None = None) -> dict:
 
 
 # -----------------------------------------------------------------------------
-# 开放性变量
+# 开放性变量（新版：/api/open-variables/*，按 key1/key2/key3 存叶子）
 # -----------------------------------------------------------------------------
-VARIABLE_TYPES = ("int", "float", "str", "bool")
-_VARIABLE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
-
-
-def coerce_variable_value(type_name: str, value: Any) -> str:
-    """执行 coerce_variable_value。"""
-    type_name = (type_name or "").strip()
-    if type_name not in VARIABLE_TYPES:
-        raise ValidationError("变量类型只能是 int / float / str / bool")
-    if type_name == "int":
-        if isinstance(value, bool):
-            raise ValidationError("int 类型变量不能使用布尔值")
-        if isinstance(value, int):
-            return str(value)
-        text = "" if value is None else str(value).strip()
-        if not text:
-            raise ValidationError("int 类型变量需要提供整数值")
-        try:
-            return str(int(text, 10))
-        except ValueError as exc:
-            raise ValidationError(f"无法把 {text!r} 解析为整数") from exc
-    if type_name == "float":
-        if isinstance(value, bool):
-            raise ValidationError("float 类型变量不能使用布尔值")
-        text = "" if value is None else str(value).strip()
-        if not text:
-            raise ValidationError("float 类型变量需要提供数值")
-        try:
-            number = float(text)
-        except ValueError as exc:
-            raise ValidationError(f"无法把 {text!r} 解析为浮点数") from exc
-        return repr(number)
-    if type_name == "bool":
-        if isinstance(value, bool):
-            return "true" if value else "false"
-        text = "" if value is None else str(value).strip().lower()
-        if text in ("true", "1", "yes", "y", "on"):
-            return "true"
-        if text in ("false", "0", "no", "n", "off"):
-            return "false"
-        raise ValidationError("bool 类型变量只接受 true/false")
-    return "" if value is None else str(value)
-
-
-def typed_variable_value(type_name: str, stored: str | None) -> str | int | bool | None:
-    """执行 typed_variable_value。"""
-    if stored is None:
-        return None
-    if type_name == "int":
-        try:
-            return int(stored)
-        except TypeError, ValueError:
-            return stored
-    if type_name == "float":
-        try:
-            return float(stored)
-        except TypeError, ValueError:
-            return stored
-    if type_name == "bool":
-        return str(stored).lower() == "true"
-    return stored
-
-
-def _variable_public(row) -> dict:
-    """执行 variable_public。"""
-    data = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
+def _variable_public(row: dict) -> dict:
+    """兼容旧调用方的开放变量行格式。"""
+    value = row.get("value")
     return {
-        "name": data.get("name") or "",
-        "type": data.get("type") or "",
-        "value": typed_variable_value(data.get("type") or "", data.get("value")),
-        "raw_value": data.get("value") or "",
-        "last_device": data.get("last_device") or data.get("last_device_id") or "",
-        "updated_at": data.get("updated_at") or "",
+        "name": row.get("name") or "",
+        "type": "json",
+        "value": value,
+        "raw_value": row.get("raw_value") if "raw_value" in row else str(value),
+        "last_device": "",
+        "updated_at": row.get("updated_at") or "",
     }
 
 
 def list_variables(prefix: str = "") -> list[dict]:
     """列出variables。"""
-    return [
-        _variable_public(row) for row in variable_repo.list_variables(prefix=prefix)
-    ]
+    return open_variable_repo.list_rows(prefix=prefix)
 
 
 def get_variable(name: str, device_id: str | None = None) -> dict:
     """获取variable。"""
-    name = _clean_text(name, "变量名", max_len=64)
-    device_id = (device_id or "").strip()
-    with _tx() as conn:
-        row = variable_repo.get_variable_row(conn, name)
-        if row is None:
-            raise NotFoundError(f"变量 {name} 不存在")
-        result = _variable_public(row)
-        if device_id:
-            variable_repo.insert_log(
-                conn,
-                name=name,
-                action="READ",
-                device_id=device_id,
-                value=result["value"],
-                now=db.utc_now_iso(),
-            )
-        return result
+    data = open_variable_repo.load(prefix=name)
+    if not data:
+        raise NotFoundError(f"变量 {name} 不存在")
+    value = data.get(name, data)
+    return {"name": name, "type": "json", "value": value, "raw_value": str(value), "last_device": device_id or "", "updated_at": ""}
 
 
 def add_variable(name: str, type_name: str, value: Any = None) -> dict:
     """执行 add_variable。"""
-    name = _validate_variable_name(name)
-    stored = coerce_variable_value(type_name, value)
-    now = db.utc_now_iso()
-    with _tx() as conn:
-        if variable_repo.exists(conn, name):
-            raise ConflictError(f"变量 {name} 已存在")
-        variable_repo.insert_variable(
-            conn, name=name, type_name=type_name, stored=stored, now=now
-        )
-        row = variable_repo.get_variable_row(conn, name)
-        return _variable_public(row)
+    from .open_variables import validate_path
+
+    validate_path(name)
+    return open_variable_repo.set_value(name, value)
 
 
 def set_variable(name: str, value: Any, device_id: str) -> dict:
     """设置variable。"""
-    name = _clean_text(name, "变量名", max_len=64)
-    device_id = _clean_text(device_id, "写入设备", max_len=128)
-    with _tx() as conn:
-        row = variable_repo.get_variable_row(conn, name)
-        if row is None:
-            raise NotFoundError(f"变量 {name} 不存在")
-        stored = coerce_variable_value(row["type"], value)
-        now = db.utc_now_iso()
-        variable_repo.update_variable(
-            conn, name=name, stored=stored, device_id=device_id, now=now
-        )
-        variable_repo.insert_log(
-            conn,
-            name=name,
-            action="WRITE",
-            device_id=device_id,
-            value=stored,
-            now=now,
-        )
-        row = variable_repo.get_variable_row(conn, name)
-        return _variable_public(variable_repo.public_row(conn, row))
+    return open_variable_repo.set_value(name, value)
 
 
 def _validate_variable_name(name: str) -> str:
@@ -954,11 +885,7 @@ def _validate_variable_name(name: str) -> str:
 
 def delete_variable(name: str) -> dict:
     """删除variable。"""
-    name = _clean_text(name, "变量名", max_len=64)
-    with _tx() as conn:
-        if not variable_repo.exists(conn, name):
-            raise NotFoundError(f"变量 {name} 不存在")
-        variable_repo.delete_variable(conn, name)
+    open_variable_repo.delete_path(name)
     return {"name": name, "deleted": True}
 
 
@@ -967,39 +894,17 @@ def rename_variable(old_name: str, new_name: str) -> dict:
     old_name = _clean_text(old_name, "原变量名", max_len=64)
     new_name = _validate_variable_name(new_name)
     if old_name == new_name:
-        with _read() as conn:
-            row = variable_repo.get_variable_row(conn, old_name)
-            if row is None:
-                raise NotFoundError(f"变量 {old_name} 不存在")
-            return _variable_public(row)
-    with _tx() as conn:
-        if not variable_repo.exists(conn, old_name):
-            raise NotFoundError(f"变量 {old_name} 不存在")
-        if variable_repo.exists(conn, new_name):
-            raise ConflictError(f"变量 {new_name} 已存在")
-        variable_repo.rename_variable(conn, old_name, new_name)
-        row = variable_repo.get_variable_row(conn, new_name)
-        return _variable_public(row)
+        return get_variable(old_name)
+    value = get_variable(old_name)["value"]
+    open_variable_repo.set_value(new_name, value)
+    open_variable_repo.delete_path(old_name)
+    return get_variable(new_name)
 
 
 def update_variable_def(name: str, *, type_name: str | None, value: Any) -> dict:
     """编辑变量定义：可改类型与初始值（value=None 表示保持当前值）。"""
     name = _clean_text(name, "变量名", max_len=64)
-    with _tx() as conn:
-        row = variable_repo.get_variable_row(conn, name)
-        if row is None:
-            raise NotFoundError(f"变量 {name} 不存在")
-        resolved_type = type_name or row["type"]
-        if value is None:
-            stored = row["value"]
-        else:
-            stored = coerce_variable_value(resolved_type, value)
-        now = db.utc_now_iso()
-        variable_repo.update_variable_def(
-            conn, name=name, type_name=resolved_type, stored=stored, now=now
-        )
-        row = variable_repo.get_variable_row(conn, name)
-        return _variable_public(row)
+    return set_variable(name, value, "")
 
 
 # -----------------------------------------------------------------------------
@@ -1022,9 +927,9 @@ def variables_tree(variables: list[dict]) -> dict:
     """把扁平变量列表解析为最多三层的树：{"A": {"B": {"C": value}}}。"""
     tree: dict = {}
     for item in variables:
-        first, second, third = split_variable_name(item["name"])
-        path = [part for part in (first, second, third) if part]
-        if not path:
+        path = str(item.get("name") or "").split(".")
+        value = item.get("value")
+        if not path or not path[0]:
             continue
         node = tree
         for part in path[:-1]:
@@ -1033,18 +938,13 @@ def variables_tree(variables: list[dict]) -> dict:
                 child = {}
                 node[part] = child
             node = child
-        node[path[-1]] = item["value"]
+        node[path[-1]] = value
     return tree
 
 
 def variables_tree_from_api(prefix: str = "") -> dict:
     """供 UI 树形接口调用：读取变量并组装成三层树。"""
-    return variables_tree(list_variables(prefix))
-
-
-def list_variable_logs(*, action: str | None = None, limit: int = 30) -> list[dict]:
-    """列出variable_logs。"""
-    return variable_repo.list_logs(action=action, limit=limit)
+    return open_variable_repo.load(prefix=prefix)
 
 
 # -----------------------------------------------------------------------------

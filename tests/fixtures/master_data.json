@@ -82,7 +82,7 @@
       "program_name": "TEST_MAIN",
       "program_version": "v1.2.0",
       "version_description": "增加压力检测与启动保护",
-      "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
+      "manifest_hash": "MA", "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
       "download_url": "http://192.168.1.50:8000/programs/fw_TEST-01_v1.2.0.zip",
       "step_no": "1",
       "enabled": true
@@ -92,7 +92,7 @@
       "program_name": "FUNC_TEST",
       "program_version": "v2.0.1",
       "version_description": "修复型号切换后的参数缓存",
-      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "manifest_hash": "MA", "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
       "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
       "step_no": "2",
       "enabled": true
@@ -102,7 +102,7 @@
       "program_name": "FINAL_CHECK",
       "program_version": "v1.0.0",
       "version_description": "正式终检参数模板",
-      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "manifest_hash": "MA", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip",
       "step_no": "3",
       "enabled": true
@@ -113,56 +113,56 @@
       "program_id": 1,
       "program_version": "v1.0.0",
       "version_description": "首版上电测试程序",
-      "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
+      "manifest_hash": "MA", "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
       "download_url": "http://192.168.1.50:8000/programs/fw_TEST-01_v1.2.0.zip"
     },
     {
       "program_id": 1,
       "program_version": "v1.1.0",
       "version_description": "修复上电计时偏差",
-      "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
+      "manifest_hash": "MA", "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
       "download_url": "http://192.168.1.50:8000/programs/fw_TEST-01_v1.2.0.zip"
     },
     {
       "program_id": 1,
       "program_version": "v1.2.0",
       "version_description": "增加压力检测与启动保护",
-      "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
+      "manifest_hash": "MA", "sha256": "6f3b8e0c1d2a9f7e4b5c6d8a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
       "download_url": "http://192.168.1.50:8000/programs/fw_TEST-01_v1.2.0.zip"
     },
     {
       "program_id": 2,
       "program_version": "v1.9.0",
       "version_description": "首版多型号功能测试程序",
-      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "manifest_hash": "MA", "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
       "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z"
     },
     {
       "program_id": 2,
       "program_version": "v2.0.0",
       "version_description": "优化整包比对流程",
-      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "manifest_hash": "MA", "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
       "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z"
     },
     {
       "program_id": 2,
       "program_version": "v2.0.1",
       "version_description": "修复型号切换后的参数缓存",
-      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "manifest_hash": "MA", "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
       "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z"
     },
     {
       "program_id": 3,
       "program_version": "v0.9.0",
       "version_description": "终检程序试运行版本",
-      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "manifest_hash": "MA", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip"
     },
     {
       "program_id": 3,
       "program_version": "v1.0.0",
       "version_description": "正式终检参数模板",
-      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "manifest_hash": "MA", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip"
     }
   ],

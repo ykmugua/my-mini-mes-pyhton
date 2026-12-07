@@ -52,7 +52,7 @@ def test_program_page_editor_and_metrics(seeded):
     assert at.metric[0].value == "0"
     buttons = {button.label: button for button in at.button}
     assert buttons["保存程序绑定关系"].disabled is False
-    assert buttons["发布并更新绑定"].disabled is False
+    assert "发布并更新绑定" not in buttons
 
 
 def test_readonly_role_disables_editing(seeded):
@@ -101,6 +101,8 @@ def test_dashboard_metrics_and_untrusted_warning(seeded):
 
 def test_variables_add_from_page(seeded):
     from py_server import constants
+    from fastapi.testclient import TestClient
+    from py_server.api import app
 
     at = AppTest.from_file(str(UI_DIR / "variables_app.py"), default_timeout=90)
     at.session_state["mes_user"] = {
@@ -110,11 +112,12 @@ def test_variables_add_from_page(seeded):
         "enabled": True,
     }
     at.run()
-    at.text_input(key="new_var_l1").input("ui")
-    at.text_input(key="new_var_l2").input("status")
-    at.text_input(key="new_var_l3").input("ready")
-    at.selectbox(key="new_var_type").select("bool")
-    at.text_input(key="new_var_value").input("true")
+    at.text_input(key="new_var_l1").input("ui.status.ready")
+    at.text_input(key="new_var_l2").input("true")
     at.button[0].click().run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    assert services.get_variable("ui.status.ready")["value"] is True
+    with TestClient(app) as api_client:
+        body = api_client.get(
+        "/api/open-variables/query", params={"path": "ui.status.ready"}
+        ).json()
+    assert body == {"code": 0, "data": True}

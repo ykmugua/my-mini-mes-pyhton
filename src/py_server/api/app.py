@@ -10,8 +10,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import config, db
-from .routers.common import interlock, variable
+from .routers.common import interlock
 from .routers.device import control, program, test_result, workpiece_check_in
+from .routers.device import open_variables
 from .routers.ui import dashboard, dashboard_devices, master_data, product_query, users
 from ..services import ServiceError
 
@@ -60,7 +61,7 @@ app.include_router(test_result.router)
 app.include_router(workpiece_check_in.router)
 # 共同接口
 app.include_router(interlock.router)
-app.include_router(variable.router)
+app.include_router(open_variables.router)
 # UI 接口
 app.include_router(dashboard.router)
 app.include_router(dashboard_devices.router)

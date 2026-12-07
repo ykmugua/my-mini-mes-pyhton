@@ -172,17 +172,30 @@ def station_fail_details(device_id: str, limit: int = 50) -> list[dict]:
 
 def variables_tree(prefix: str = "") -> tuple[dict | None, str | None]:
     """执行 variables_tree。"""
-    return _cached_get(f"variables_tree_{prefix}", "/api/ui/variables/tree", {"prefix": prefix})
+    data, error = _cached_get(
+        f"open_variables_tree_{prefix}",
+        "/api/open-variables/query",
+        {"path": prefix} if prefix else None,
+    )
+    if not data:
+        return data, error
+    return data.get("data"), error
 
 
 def list_variables(prefix: str = "") -> tuple[list[dict], str | None]:
     """列出variables。"""
-    return _cached_get(f"variables_{prefix}", "/api/ui/variables", {"prefix": prefix})
+    data, _error = _cached_get("open_variables_rows", "/api/ui/open-variables")
+    if not data or data.get("code") != 0:
+        return [], _error
+    rows = data.get("data") or []
+    if prefix:
+        rows = [row for row in rows if str(row.get("name") or "").startswith(prefix)]
+    return rows, None
 
 
 def get_variable(name: str) -> dict:
     """获取variable。"""
-    return _request("GET", f"/api/variable/{name}")
+    return _request("GET", "/api/open-variables/query", params={"path": name})
 
 
 # -----------------------------------------------------------------------------
@@ -193,16 +206,28 @@ def replace_bindings(rows: list[dict]) -> int:
     return _request("POST", "/api/ui/bindings", json={"rows": rows})["count"]
 
 
-def publish_program_file(device_id: str, product: str, program_version: str,
-                         filename: str, content: bytes) -> dict:
-    """执行 publish_program_file。"""
+def publish_program_file(
+    program_name: str,
+    program_version: str,
+    manifest_hash: str,
+    filename: str,
+    content: bytes,
+    version_description: str = "",
+    enabled: bool = True,
+) -> dict:
+    """新增程序并发布文件。"""
     return _request(
         "POST",
         "/api/ui/program/publish",
-        data={"device_id": device_id, "product": product, "program_version": program_version},
+        data={
+            "program_name": program_name,
+            "program_version": program_version,
+            "manifest_hash": manifest_hash,
+            "version_description": version_description,
+            "enabled": "true" if enabled else "false",
+        },
         files={"file": (filename, content)},
     )
-
 
 def replace_upstream_rules(rows: list[dict]) -> int:
     """替换upstream_rules。"""
@@ -223,29 +248,32 @@ def unlock_workpiece(workpiece: str, operator: str, reason: str, confirmed: bool
 
 def add_variable(name: str, type_name: str, value: Any) -> dict:
     """执行 add_variable。"""
-    return _request(
-        "POST", "/api/ui/variables", json={"name": name, "type": type_name, "value": value}
-    )
+    return _request("PATCH", "/api/open-variables/update", json={"set": {name: value}})
 
 
 def set_variable(name: str, value: Any, device_id: str) -> dict:
     """设置variable。"""
-    return _request("POST", f"/api/variable/{name}", json={"value": value, "device_id": device_id})
+    return _request("PATCH", "/api/open-variables/update", json={"set": {name: value}})
 
 
 def delete_variable(name: str) -> dict:
     """删除variable。"""
-    return _request("DELETE", f"/api/ui/variables/{name}")
+    return _request("PATCH", "/api/open-variables/update", json={"delete": [name]})
 
 
 def rename_variable(old_name: str, new_name: str) -> dict:
     """执行 rename_variable。"""
-    return _request("PUT", f"/api/ui/variables/{old_name}", json={"name": new_name})
+    value = get_variable(old_name).get("data")
+    return _request(
+        "PATCH",
+        "/api/open-variables/update",
+        json={"set": {new_name: value}, "delete": [old_name]},
+    )
 
 
 def update_variable_def(name: str, *, type_name: str, value: Any) -> dict:
     """更新variable_def。"""
-    return _request("PATCH", f"/api/ui/variables/{name}", json={"type": type_name, "value": value})
+    return _request("PATCH", "/api/open-variables/update", json={"set": {name: value}})
 
 # -----------------------------------------------------------------------------
 # 主数据（app_pages 页面）
@@ -279,11 +307,6 @@ def program_history(name: str) -> list[dict]:
 def delete_program_version(program_id: int) -> dict:
     """删除program_version。"""
     return _request("DELETE", f"/api/ui/program-version/{program_id}")
-
-
-def variable_logs(action: str, limit: int = 30) -> list[dict]:
-    """执行 variable_logs。"""
-    return _request("GET", f"/api/ui/variable-logs/{action}", params={"limit": limit})
 
 
 # -----------------------------------------------------------------------------

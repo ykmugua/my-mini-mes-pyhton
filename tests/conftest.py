@@ -56,7 +56,6 @@ def bench(isolated):
 
     seed.seed(reset=True, with_demo=False)
     with with_conn() as conn:
-        conn.execute(text("DELETE FROM variable_logs"))
         conn.execute(text("DELETE FROM variables"))
     services.replace_upstream_rules(
         [

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -331,6 +331,20 @@ def _render_program_history(read_only: bool, programs: list[dict]) -> None:
         }
 
 
+def _fill_manifest_hash_from_upload() -> None:
+    """上传 manifest JSON 后自动回填 manifestHash 输入框。"""
+    upload = st.session_state.get("upload_program_manifest")
+    if upload is None:
+        return
+    try:
+        payload = json.loads(upload.getvalue().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        st.session_state["upload_manifest_hash_input"] = ""
+        return
+    st.session_state["upload_manifest_hash_input"] = str(
+        payload.get("manifestHash") or ""
+    ).strip().upper()
+
 def render_page() -> None:
     """程序注册页：新增 / 当前运行程序 / 历史程序。"""
     master.ensure_master_data()
@@ -346,81 +360,83 @@ def render_page() -> None:
     # -------------------------------------------------------------------------
     with st.container(border=True):
         with st.expander(CREATE_PROGRAM_SECTION, expanded=False):
-            submitted = False
             if read_only:
                 st.info("只读角色不可新增程序。")
             else:
-                with st.form("program_upload_form", clear_on_submit=False, border=False):
-                    # 第一行：程序名 + 程序版本
-                    name_col, version_col = st.columns(2)
-                    program_name = name_col.text_input(
-                        "程序名", key="upload_program_name", placeholder="例如 TEST_MAIN",
-                    )
-                    program_version = version_col.text_input(
-                        "程序版本", key="upload_program_version", placeholder="例如 v1.2.0",
-                    )
-                    # 第二行：版本说明 + 启用
-                    desc_col, enabled_col = st.columns([3, 1])
-                    version_description = desc_col.text_input(
-                        "版本说明", key="upload_version_description",
-                        placeholder="例如：修复型号切换后的参数缓存",
-                    )
-                    enabled_text = enabled_col.selectbox(
-                        "启用", options=["是", "否"], key="upload_enabled_text",
-                    )
-                    # 程序文件
-                    uploaded_file = st.file_uploader(
-                        "程序文件", type=["zip", "7z"], accept_multiple_files=False,
-                        key="upload_program_file",
-                    )
-                    submitted = st.form_submit_button(CREATE_PROGRAM_BUTTON)
+                name_col, version_col, manifest_col, upload_btn_col = st.columns([2, 2, 5, 0.8], vertical_alignment="bottom")
+                program_name = name_col.text_input(
+                    "程序名", key="upload_program_name", placeholder="例如 TEST_MAIN",
+                )
+                program_version = version_col.text_input(
+                    "程序版本", key="upload_program_version", placeholder="例如 v1.2.0",
+                )
+                manifest_hash = manifest_col.text_input(
+                    "manifest-sha256", key="upload_manifest_hash_input",
+                    placeholder="上传 JSON 自动填入，也可手工填写",
+                    label_visibility="visible",
+                )
+                with upload_btn_col:
+                    with st.popover(
+                        "上传 JSON", icon=":material/upload_file:", type="tertiary", width="content"
+                    ):
+                        st.caption("选择 manifest-sha256.json 后自动填入左侧输入框")
+                        st.file_uploader(
+                            "manifest-sha256.json", type=["json"], accept_multiple_files=False,
+                            key="upload_program_manifest", label_visibility="collapsed",
+                            on_change=_fill_manifest_hash_from_upload,
+                        )
+                desc_col, enabled_col = st.columns([3, 1])
+                version_description = desc_col.text_input(
+                    "版本说明", key="upload_version_description",
+                    placeholder="例如：修复型号切换后的参数缓存",
+                )
+                enabled_text = enabled_col.selectbox(
+                    "启用", options=["是", "否"], key="upload_enabled_text",
+                )
+                uploaded_file = st.file_uploader(
+                    "程序压缩包", type=["zip", "7z"], accept_multiple_files=False,
+                    key="upload_program_file",
+                )
+                submitted = st.button(CREATE_PROGRAM_BUTTON, type="primary", key="create_program_button")
 
                 if submitted:
                     clean_name = program_name.strip()
                     clean_version = program_version.strip()
+                    clean_manifest_hash = manifest_hash.strip().upper()
                     if not clean_name or not clean_version:
                         st.error("程序名和程序版本不能为空")
+                    elif not clean_manifest_hash:
+                        st.error("manifest-sha256 不能为空")
                     elif uploaded_file is None:
-                        st.error("请选择要上传的程序文件")
+                        st.error("请选择要上传的程序压缩包")
                     else:
                         suffix = Path(uploaded_file.name).suffix.lower()
                         if suffix not in {".zip", ".7z"}:
-                            st.error("仅支持 .zip 或 .7z 文件")
+                            st.error("仅支持 .zip 或 .7z 压缩包")
                         elif any(
                             item["program_name"].casefold() == clean_name.casefold()
                             for item in programs
                         ):
                             st.error("程序名已存在，请使用唯一的程序名")
                         else:
-                            digest = hashlib.sha256(uploaded_file.getvalue()).hexdigest()
-                            program_id = next_program_id(programs)
-                            programs.append({
-                                "program_id": program_id,
-                                "program_name": clean_name,
-                                "program_version": clean_version,
-                                "version_description": version_description.strip(),
-                                "sha256": digest,
-                                "download_url": (
-                                    "http://192.168.1.50:8000/programs/"
-                                    f"{clean_name}_{clean_version}{suffix}"
-                                ),
-                                "step_no": "",
-                                "enabled": enabled_text == "是",
-                            })
-                            st.session_state.programs = programs
-                            master.save_key("programs")
-                            _upsert_version_description(
-                                program_versions, program_id, clean_version,
-                                version_description.strip(), digest,
-                                f"http://192.168.1.50:8000/programs/{clean_name}_{clean_version}{suffix}",
-                            )
-                            st.session_state.program_versions = program_versions
-                            master.save_key("program_versions")
-                            st.toast("程序已新增")
-                            st.rerun()
-            st.caption("仅支持 `.zip` 或 `.7z` 压缩包；上传后计算 SHA256 并自动生成下载地址。")
-
-    # -------------------------------------------------------------------------
+                            try:
+                                result = client.publish_program_file(
+                                    program_name=clean_name,
+                                    program_version=clean_version,
+                                    manifest_hash=clean_manifest_hash,
+                                    version_description=version_description.strip(),
+                                    enabled=enabled_text == "是",
+                                    filename=uploaded_file.name,
+                                    content=uploaded_file.getvalue(),
+                                )
+                            except client.ApiError as exc:
+                                st.error(str(exc))
+                            else:
+                                master.reload_key("programs")
+                                master.reload_key("program_versions")
+                                digest = str(result.get("manifest_hash") or "")[:16]
+                                st.toast(f"程序已新增，manifestHash={digest}…")
+                                st.rerun()    # -------------------------------------------------------------------------
     # 区块 2：当前运行程序（每行一个程序名，勾选后查看历史/编辑）
     # -------------------------------------------------------------------------
     with st.container(border=True, key="program_list_panel"):
@@ -435,16 +451,22 @@ def render_page() -> None:
         names = [p["program_name"] for p in latest_programs]
         st.session_state["_program_names"] = names
 
-        def _version_meta(prog: dict[str, Any], version: str) -> tuple[str, str, str]:
+        def _version_meta(prog: dict[str, Any], version: str) -> tuple[str, str, str, str]:
             """执行 version_meta。"""
             for v in program_versions:
                 if str(v["program_id"]) == str(prog["program_id"]) and v["program_version"] == version:
                     return (
                         v.get("version_description", ""),
-                        str(v.get("sha256") or prog.get("sha256", ""))[:16],
+                        str(v.get("manifest_hash") or prog.get("manifest_hash", ""))[:16],
                         v.get("download_url") or prog.get("download_url", ""),
+                        str(v.get("sha256") or prog.get("sha256", ""))[:16],
                     )
-            return (prog.get("version_description", ""), str(prog.get("sha256", ""))[:16], prog.get("download_url", ""))
+            return (
+                prog.get("version_description", ""),
+                str(prog.get("manifest_hash", ""))[:16],
+                prog.get("download_url", ""),
+                str(prog.get("sha256", ""))[:16],
+            )
 
         frame = pd.DataFrame([{
             "选择": p["program_name"] == st.session_state.get("program_selected_name"),
@@ -452,10 +474,11 @@ def render_page() -> None:
             "版本": p["program_version"],
             "启用": bool(p.get("enabled", True)),
             "版本说明": _version_meta(p, p["program_version"])[0],
-            "SHA256": _version_meta(p, p["program_version"])[1],
+            "manifestHash": _version_meta(p, p["program_version"])[1],
             "下载地址": _version_meta(p, p["program_version"])[2],
+            "SHA256": _version_meta(p, p["program_version"])[3],
             DISABLE_PROGRAM_BUTTON: DISABLE_PROGRAM_BUTTON,
-        } for p in latest_programs], columns=["选择", "程序名", "版本", "启用", "版本说明", "SHA256", "下载地址", DISABLE_PROGRAM_BUTTON])
+        } for p in latest_programs], columns=["选择", "程序名", "版本", "启用", "版本说明", "manifestHash", "下载地址", "SHA256", DISABLE_PROGRAM_BUTTON])
         column_config = {
             "选择": st.column_config.CheckboxColumn("选择", default=False, width="small",
                                                    help="勾选后查看该程序历史版本并编辑"),
@@ -463,8 +486,9 @@ def render_page() -> None:
             "版本": st.column_config.SelectboxColumn("版本", options=version_options, required=True, width="small"),
             "启用": st.column_config.CheckboxColumn("启用", default=True, width="small"),
             "版本说明": st.column_config.TextColumn("版本说明", width="large"),
-            "SHA256": st.column_config.TextColumn("SHA256", disabled=True, width="medium"),
+            "manifestHash": st.column_config.TextColumn("manifestHash", disabled=True, width="medium"),
             "下载地址": st.column_config.LinkColumn("下载地址", display_text="下载", disabled=True, width="small"),
+            "SHA256": st.column_config.TextColumn("SHA256", disabled=True, width="medium"),
             DISABLE_PROGRAM_BUTTON: st.column_config.ButtonColumn(
                 DISABLE_PROGRAM_BUTTON, type="tertiary", on_click=_request_program_delete,
                 key="program_delete_click", width="small",
@@ -580,16 +604,18 @@ def render_page() -> None:
                 )
                 hist_frame = pd.DataFrame([{
                     "版本": v["program_version"],
+                    "manifestHash": str(v.get("manifest_hash", ""))[:16],
                     "版本说明": v.get("version_description", ""),
-                    "SHA256": str(v.get("sha256", ""))[:16],
                     "下载地址": v.get("download_url", ""),
+                    "SHA256": str(v.get("sha256", ""))[:16],
                     DISABLE_PROGRAM_VERSION_BUTTON: DISABLE_PROGRAM_VERSION_BUTTON,
-                } for v in versions], columns=["版本", "版本说明", "SHA256", "下载地址", DISABLE_PROGRAM_VERSION_BUTTON])
+                } for v in versions], columns=["版本", "manifestHash", "版本说明", "下载地址", "SHA256", DISABLE_PROGRAM_VERSION_BUTTON])
                 hist_config = {
                     "版本": st.column_config.TextColumn("版本", disabled=True),
+                    "manifestHash": st.column_config.TextColumn("manifestHash", disabled=True),
                     "版本说明": st.column_config.TextColumn("版本说明", width="large"),
-                    "SHA256": st.column_config.TextColumn("SHA256", disabled=True),
                     "下载地址": st.column_config.LinkColumn("下载地址", display_text="下载", disabled=True),
+                    "SHA256": st.column_config.TextColumn("SHA256", disabled=True),
                     DISABLE_PROGRAM_VERSION_BUTTON: st.column_config.ButtonColumn(
                         DISABLE_PROGRAM_VERSION_BUTTON, type="tertiary", on_click=_request_program_version_delete,
                         key="program_version_delete_click", width="small",

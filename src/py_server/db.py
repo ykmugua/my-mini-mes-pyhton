@@ -21,9 +21,16 @@ def reset_for_tests() -> None:
 def init_db() -> None:
     """创建缺失的表（只做 create_all）。"""
     engine.init_schema()
+    from .repositories import schema_migration_repo
+    from .repositories import hard_delete_migration_repo
     from .repositories import dashboard_device_repo
+    from .repositories import open_variable_migration_repo
     from .repositories import user_repo
 
+    hard_delete_migration_repo.rebuild_without_deleted()
+    schema_migration_repo.ensure_deleted_columns()
+    schema_migration_repo.ensure_program_manifest_hash()
+    open_variable_migration_repo.migrate_legacy_storage()
     dashboard_device_repo.migrate_from_json(config.legacy_device_config_path())
     user_repo.ensure_initial_users()
 

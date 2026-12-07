@@ -169,47 +169,6 @@ def _render_editor() -> None:
     right.caption("删除行后保存即解除绑定；修改后无需重启服务，设备下次拉取即生效。")
 
 
-def _render_publish_form() -> None:
-    """执行 render_publish_form。"""
-    st.subheader("发布程序文件（可选）")
-    st.caption(
-        "上传后自动保存到静态目录、计算 SHA256 并更新绑定；"
-        "若程序已存放在对象存储，可直接在上表填写下载 URL 和 SHA256。"
-    )
-    with st.form("program_publish", clear_on_submit=True):
-        col1, col2, col3 = st.columns(3)
-        device = col1.text_input("设备标识", key="publish_device", disabled=not common.can_edit())
-        product = col2.text_input("产品型号", key="publish_product", disabled=not common.can_edit())
-        version = col3.text_input("程序版本", key="publish_version", disabled=not common.can_edit())
-        upload = st.file_uploader(
-            "程序文件", key="publish_file", disabled=not common.can_edit()
-        )
-        submitted = st.form_submit_button(
-            "发布并更新绑定", type="primary", disabled=not common.can_edit()
-        )
-    if not submitted:
-        return
-    if upload is None:
-        st.error("请选择要上传的程序文件")
-        return
-    try:
-        result = client.publish_program_file(
-            device_id=device,
-            product=product,
-            program_version=version,
-            filename=upload.name,
-            content=upload.getvalue(),
-        )
-    except ServiceError as exc:
-        st.error(str(exc))
-    else:
-        common.flash(
-            "success",
-            f"已发布 {device}/{product} {version}，SHA256={result['sha256'][:16]}…",
-        )
-        st.rerun()
-
-
 def _render_logs() -> None:
     """执行 render_logs。"""
     with st.expander("设备拉取记录（最近 30 条）"):
@@ -297,7 +256,6 @@ def render() -> None:
     st.subheader(PROGRAM_BINDINGS_SECTION)
     _render_editor()
     st.divider()
-    _render_publish_form()
     st.divider()
     _render_logs()
     _render_api_help()

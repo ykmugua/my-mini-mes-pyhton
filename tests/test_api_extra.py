@@ -54,17 +54,20 @@ def test_program_status_is_compatibility_success(client):
 
 def test_program_file_publish_and_download(client, bench):
     result = services.publish_program_file(
-        "TEST-01", "P1", "v3", "fw.bin", b"hello-program-bytes"
+        "P1", "v3", "fw.zip", b"hello-program-bytes", manifest_hash="ABC123",
     )
     response = client.get(result["url"])
     assert response.status_code == 200
     assert response.content == b"hello-program-bytes"
-
+    assert result["manifest_hash"] == "ABC123"
+    info = client.get("/api/program", params={"device_id": "TEST-01", "product": "P1"}).json()
+    assert info["manifest_hash"] == "ABC123"
+    assert info["sha256"] == result["sha256"]
 
 def test_program_without_product_when_unique(client, bench):
     response = client.get("/api/program", params={"device_id": "TEST-01"})
     assert response.status_code == 200
-    assert response.json()["product"] == ""
+    assert response.json()["product"] == "FINAL_CHECK"
 
 
 def test_program_ambiguous_product_returns_400(client, bench):
@@ -73,8 +76,25 @@ def test_program_ambiguous_product_returns_400(client, bench):
     )
     response = client.get("/api/program", params={"device_id": "TEST-01"})
     assert response.status_code == 200
-    assert response.json()["product"] == ""
+    assert response.json()["product"] == "FINAL_CHECK"
 
+
+def test_program_publish_api_requires_manifest_hash(client, bench):
+    """程序发布接口必须接收 manifestHash。"""
+    response = client.post(
+        "/api/ui/program/publish",
+        data={"program_name": "P1", "program_version": "v4"},
+        files={"file": ("fw.zip", b"archive", "application/zip")},
+    )
+    assert response.status_code == 422
+
+    response = client.post(
+        "/api/ui/program/publish",
+        data={"program_name": "P1", "program_version": "v4", "manifest_hash": "DEF456"},
+        files={"file": ("fw.zip", b"archive", "application/zip")},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["manifest_hash"] == "DEF456"
 
 def test_program_status_unknown_device_is_untrusted(client):
     response = client.post(
@@ -87,17 +107,6 @@ def test_program_status_unknown_device_is_untrusted(client):
     assert body["can_produce"] is True
 
 
-def test_program_file_publish_and_download(client, bench):
-    result = services.publish_program_file(
-        "TEST-01", "P1", "v3", "fw.bin", b"hello-program-bytes"
-    )
-    filename = Path(result["stored_path"]).name
-    response = client.get(f"/programs/{filename}")
-    assert response.status_code == 200
-    assert response.content == b"hello-program-bytes"
-
-    missing = client.get("/programs/not-exists.bin")
-    assert missing.status_code == 404
 
 
 def test_interlock_devices_without_binding_or_bad_program(client, bench):
@@ -139,33 +148,23 @@ def test_interlock_without_device_and_no_record_is_denied(client, bench):
     assert "device_id" in body["reason"]
 
 
-def test_variable_errors(client, bench):
-    assert client.get("/api/variable/nope").status_code == 404
-    response = client.post("/api/variable/nope", json={"value": 1, "device_id": "TEST-01"})
-    assert response.status_code == 404
-
-    services.add_variable("counter", "int", 5)
-    missing_device = client.post("/api/variable/counter", json={"value": 6})
-    assert missing_device.status_code == 422
-
-    bad_int = client.post(
-        "/api/variable/counter", json={"value": "abc", "device_id": "TEST-01"}
+def test_open_variable_path_rules(client, bench):
+    updated = client.patch(
+        "/api/open-variables/update",
+        json={"set": {"a.b.c": 1, "a.b.d": [1, 2, 3]}, "delete": ["a.b.d"]},
     )
-    assert bad_int.status_code == 400
+    assert updated.json()["code"] == 0
+    assert updated.json()["data"] == {"a": {"b": {"c": 1}}}
 
-    updated = client.post(
-        "/api/variable/counter", json={"value": 7, "device_id": "TEST-01"}
+    missing = client.get("/api/open-variables/query", params={"path": "a.b.nope"})
+    assert missing.status_code == 200
+    assert missing.json() == {"code": 404, "msg": 'path "a.b.nope" not found'}
+
+    invalid = client.patch(
+        "/api/open-variables/update",
+        json={"set": {"a.b.c.d": 1}},
     )
-    assert updated.status_code == 200
-    assert updated.json()["value"] == 7
-
-
-def test_variable_typed_values(client, bench):
-    services.add_variable("enabled", "bool", "yes")
-    read = client.get("/api/variable/enabled").json()
-    assert read["value"] is True
-    services.set_variable("enabled", "0", "TEST-01")
-    assert client.get("/api/variable/enabled").json()["value"] is False
+    assert invalid.json()["code"] == 400
 
 
 def test_unlock_then_new_test_item_fail_relocks(client, bench):
@@ -186,25 +185,20 @@ def test_unlock_then_new_test_item_fail_relocks(client, bench):
 
 
 def test_variable_prefix_filter(bench):
-    services.add_variable("line_a", "str", "x")
-    services.add_variable("line_b", "str", "y")
-    services.add_variable("linex", "str", "z")
-    services.add_variable("other", "int", 1)
-    assert [item["name"] for item in services.list_variables("line_")] == [
-        "line_a",
-        "line_b",
-    ]
-    assert [item["name"] for item in services.list_variables("line_a")] == ["line_a"]
+    services.add_variable("line.a", "", "x")
+    services.add_variable("line.b", "", "y")
+    services.add_variable("other", "", 1)
+    assert [item["name"] for item in services.list_variables("line")] == ["line.a", "line.b"]
+    assert [item["name"] for item in services.list_variables("line.a")] == ["line.a"]
     assert services.list_variables("nothing") == []
-    assert len(services.list_variables()) == 4
+    assert len(services.list_variables()) == 3
 
 
-def test_variable_name_must_be_url_safe(bench):
-    for bad_name in ("a/b", "a?b", "a b", "1abc", "中文"):
-        with pytest.raises(services.ValidationError):
-            services.add_variable(bad_name, "str", "x")
-    created = services.add_variable("line_2.ready-x", "str", "ok")
-    assert created["name"] == "line_2.ready-x"
+def test_open_variable_path_validation(bench):
+    with pytest.raises(ValueError):
+        services.add_variable("a.b.c.d", "", 1)
+    with pytest.raises(ValueError):
+        services.add_variable("a..c", "", 1)
 
 
 def test_dashboard_uses_tested_at_not_report_time(client, bench):
