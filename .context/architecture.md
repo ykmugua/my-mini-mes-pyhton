@@ -825,3 +825,16 @@
 
 - 程序发布接口只接收必填 `manifest_hash` 字符串；`manifest-sha256.json` 仅在 UI 上传时解析得到 hash，不再作为后端文件保存。
 - 程序注册页新增程序表单顺序：程序名、程序版本、manifest-sha256（必填）、版本说明、启用、程序压缩包、manifest JSON 辅助上传。上传 JSON 时通过 widget 回调回填 manifest 输入框，避免修改已实例化 widget key。
+
+- `programs.program_id` 业务编号已改名为 `program_code`；`program_versions` 中引用程序业务编号的字段也同步为 `program_code`。内部代理键 `id` 不变，UI 删除程序版本用的 `program_id` 参数表示版本代理键，保持原样。
+
+- 程序注册新增程序必须填写 `program_code`（程序号）；`/api/ui/program/publish` 接收 `program_code`、`program_name`、`program_version`、`manifest_hash` 等字段。
+- 程序注册页“当前运行程序”已改名为“程序列表”；列表展示程序号、程序名、程序版本、启用、版本说明、manifestHash、下载地址、SHA256，并显示“删除程序”按钮。程序删除采用与其他注册一致的确认弹窗和软删除语义。
+
+- 程序注册下载链接生成新增 `_download_href_with_headers()`，保留浏览器 Host、剥离端口、替换为 API 端口，并保留 `/programs/` 或 `/program-manifests/` 路径；回归测试覆盖 `localhost:8501 → localhost:8000`。
+
+- 程序列表/历史版本列新增 `DOWNLOAD_BUTTON`；点击后弹窗展示当前行下载地址并下载，避免 LinkColumn 无法复制的问题。
+
+- `master_data_repo.list_program_masters()` 用于注册页/总快照读取程序主数据，不依赖是否存在程序版本；`list_programs()` 保留给需要程序+版本合并视图的调用。
+
+- 历史版本查询链路：程序列表选中项的 `program_id` → 过滤 `program_versions.program_id`。旧数据迁移在 `db.init_db()` 中通过 `schema_migration_repo.ensure_program_fields()` 执行。

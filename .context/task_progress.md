@@ -1,8 +1,6 @@
 # 进度
 
-- 完成程序 manifestHash 改造：数据库列、迁移、API、UI 双文件上传、测试、文档与 xlsx 同步。
-- 完成 `program_versions` 列顺序调整：manifest_hash 放 program_version 后，sha256 放 download_url 后；当前库已重建为新版顺序。
-- 程序注册页当前运行程序列表和历史版本列表已同步字段顺序。
-- 新增程序改为调用发布接口；发布接口改为 program_name + program_version；移除 device_id/product 兼容参数。
-- 最新调整：manifestHash 改为必填输入框；上传 manifest JSON 自动回填；后端不再保存 manifest JSON，也无 manifest 下载接口。
-- 全量测试：`141 passed`。
+- 完成程序 manifestHash 改造、列顺序调整、program_code 重命名、程序注册拆分、下载按钮弹窗、访客下载权限与列宽优化。
+- 修复程序列表只显示 program_versions 字段、available_program_versions 旧字段 KeyError、勾选旧中文列名 KeyError。
+- 修复历史版本为空：迁移 program_versions.program_id 中残留的旧数字主键为 programs.program_code；当前验证返回 PROG-1/v0.0.1。
+- 全量测试：`143 passed`。

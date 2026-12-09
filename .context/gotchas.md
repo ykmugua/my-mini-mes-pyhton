@@ -336,3 +336,18 @@ flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未�
 
 - 程序上传必须同时提交压缩包和 `manifest-sha256.json`；manifest 解析和 `manifestHash` 校验必须在写文件前完成，避免留下无指纹的半上传文件。
 - 发布程序版本时，`program_versions.program_id` 写的是 `programs.program_id` 业务键，不是 `programs.id`；SQL 只能放在 repositories。
+
+- 旧库迁移 `ensure_program_fields()` 会先把 `programs.program_id` 和 `program_versions.program_id` 重命名为 `program_code`，再补齐 manifest_hash 并按新顺序重建 `program_versions`。
+
+- Streamlit 程序列表的下载链接不能直接使用数据库里保存的绝对 `download_url`（可能是旧内网 IP），也不应使用当前页面 8501 的 Host。UI 下载链接应按“浏览器当前主机名 + `config.api_port()` + `/programs/...` 路径”生成，确保点击后请求 FastAPI 8000。
+- `program_id` 改 `program_code` 后，程序页混用了旧 session/新数据，直接 `prog["program_code"]` 会 KeyError；所有业务编号读取应使用 `.get("program_code", "")`。
+- `src/py_server/ui/pages/program.py` 中引用顶层配置模块应使用 `from ... import config`，不是 `from .. import config`（后者指向 `py_server.ui`）。
+
+- Streamlit `st.column_config.LinkColumn` 的 `help` 是列级固定提示，无法给每行链接设置动态悬停气泡；程序列表与历史版本列表改为“下载”ButtonColumn，点击后通过 `st.dialog` 显示完整地址（st.code 可复制）和 `st.link_button` 下载按钮。
+
+- `/api/ui/master` 总快照里的 `programs` 必须用 `list_program_masters()` 读程序主表；如果用 `list_programs()`（按 program_versions join），没有版本的新程序会被过滤，表现为新增程序后列表不刷新。
+- UI 新增程序后仅 `master.reload_key("programs")` 依赖 `/api/ui/master/{key}`；当总快照仍读旧列表函数时，页面 rerun 后仍看不到新程序。
+
+- `program_versions.program_id` 的值必须等于 `programs.program_code`，不是 `programs.id`。旧库可能残留 `program_id='1'` 这类旧主键值，导致按程序号筛历史版本为空。迁移逻辑会把不匹配 program_code 但能匹配 programs.id 的旧值改写为 program_code。
+
+- Streamlit 页面重构时，如果移除了某个 ButtonColumn（例如程序列表的下载按钮），必须同步删除该按钮的 pending state 判断和弹窗调用；否则会在 rerun 时触发 `UnboundLocalError: cannot access local variable 'pending_download'`。

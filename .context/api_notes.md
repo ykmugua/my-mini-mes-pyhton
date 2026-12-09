@@ -57,3 +57,5 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 
 - `POST /api/ui/program/publish` 请求字段：`program_name`、`program_version`、`manifest_hash`、`version_description`、`enabled`、`file`。不再接收 manifest 文件，也不再返回 `manifest_url`。
 - `GET /api/program` 返回 `manifest_hash`，不再返回 `manifest_url`。
+
+- 程序注册页下载链接点击后应访问 FastAPI 的 `/programs/{filename}`，不是 Streamlit 8501；设备端 `/api/program` 仍返回完整绝对下载地址。
