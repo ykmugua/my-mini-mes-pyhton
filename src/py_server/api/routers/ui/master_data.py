@@ -47,7 +47,7 @@ def get_master_key(key: str) -> list[dict]:
         "devices": master_data_repo.list_devices,
         "trays": master_data_repo.list_trays,
         "needle_beds": master_data_repo.list_needle_beds,
-        "programs": master_data_repo.list_programs,
+        "programs": master_data_repo.list_program_masters,
         "program_versions": master_data_repo.list_program_versions,
         "components": master_data_repo.list_products,
         "processes": master_data_repo.list_processes,

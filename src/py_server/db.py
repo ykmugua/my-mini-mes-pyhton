@@ -29,7 +29,8 @@ def init_db() -> None:
 
     hard_delete_migration_repo.rebuild_without_deleted()
     schema_migration_repo.ensure_deleted_columns()
-    schema_migration_repo.ensure_program_manifest_hash()
+    schema_migration_repo.ensure_program_fields()
+    schema_migration_repo.ensure_process_step_resource_fields()
     open_variable_migration_repo.migrate_legacy_storage()
     dashboard_device_repo.migrate_from_json(config.legacy_device_config_path())
     user_repo.ensure_initial_users()

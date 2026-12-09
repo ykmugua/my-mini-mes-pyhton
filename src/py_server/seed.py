@@ -292,7 +292,7 @@ def seed(reset: bool = False, with_demo: bool = False) -> None:
         bindings[(device, product)] = {
             "device_id": device,
             "component_code": product,
-            "program_id": product,
+            "program_code": product,
             "product": product,
             "program_version": version,
             "download_url": url,

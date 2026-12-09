@@ -111,9 +111,10 @@ def render_page() -> None:
     devices: list[dict[str, Any]] = st.session_state.get("devices", [])
     trays: list[dict[str, Any]] = st.session_state.get("trays", [])
 
-    program_names = sorted({str(p["program_name"]) for p in programs})
-    device_models = sorted({str(d.get("device_model", "")) for d in devices if d.get("device_model")})
-    tray_models = sorted({str(t.get("tray_model", "")) for t in trays if t.get("tray_model")})
+    program_codes = sorted({str(p.get("program_code", "")) for p in programs if p.get("program_code")})
+    program_versions = sorted({str(v.get("program_version", "")) for v in st.session_state.get("program_versions", []) if v.get("program_version")})
+    device_models_all = sorted({str(d.get("device_model", "")) for d in devices if d.get("device_model")})
+    tray_models_all = sorted({str(t.get("tray_model", "")) for t in trays if t.get("tray_model")})
     step_nos = [str(s["step_no"]) for s in active_steps]
     component_options = [""] + [str(q["component_code"]) for q in products]
 
@@ -359,7 +360,7 @@ def render_page() -> None:
                     st.toast("工艺路线已保存")
                     st.rerun()
 
-            # 3.2 工序资源（删除按钮）
+            # 3.2 工序资源（按工序切换页面，程序版本按程序号联动）
             st.markdown("**工序资源**")
             res_by_step = {str(r["step_no"]): r for r in resources if r["process_code"] == selected}
             needle_bed_models = sorted({
@@ -367,49 +368,103 @@ def render_page() -> None:
                 for r in st.session_state.get("needle_beds", [])
                 if str(r.get("needle_bed_model") or "")
             })
-            resource_frame = pd.DataFrame([{
-                "工序": str(r["step_no"]),
-                "程序": res_by_step.get(str(r["step_no"]), {}).get("program_name", ""),
-                "可执行设备型号": _split(res_by_step.get(str(r["step_no"]), {}).get("device_models", "")),
-                "测试针床型号": _split(res_by_step.get(str(r["step_no"]), {}).get("needle_bed_models", "")),
-                "转运载具型号": _split(res_by_step.get(str(r["step_no"]), {}).get("tray_models", "")),
-                "删除": "删除",
-            } for r in cur_routes], columns=["工序", "程序", "可执行设备型号", "测试针床型号", "转运载具型号", "删除"])
-            if read_only:
-                display.dataframe(
-                    resource_frame.drop(columns=["删除"]), hide_index=True, width="stretch",
-                    alt="工序资源",
-                )
-                edited_res = resource_frame
+            version_map: dict[str, list[str]] = {}
+            for version in st.session_state.get("program_versions", []):
+                code = str(version.get("program_code", ""))
+                no = str(version.get("program_version", ""))
+                if code and no:
+                    version_map.setdefault(code, []).append(no)
+
+            resource_steps = [str(r["step_no"]) for r in cur_routes]
+            if not resource_steps:
+                st.info("请先配置工艺路线")
             else:
-                edited_res = display.data_editor(
-                    resource_frame, hide_index=True, num_rows="fixed", width="stretch",
-                    alt="工序资源编辑器", key=f"res_editor_{selected}",
-                    column_config={
-                        "工序": st.column_config.TextColumn("工序", disabled=True),
-                        "程序": st.column_config.SelectboxColumn("程序", options=program_names),
-                        "可执行设备型号": st.column_config.MultiselectColumn("可执行设备型号", options=device_models),
-                        "测试针床型号": st.column_config.MultiselectColumn("测试针床型号", options=needle_bed_models),
-                        "转运载具型号": st.column_config.MultiselectColumn("转运载具型号", options=tray_models),
-                        "删除": st.column_config.ButtonColumn(
-                            "删除", type="tertiary", on_click=_request_resource_delete,
-                            key="res_delete_click", width="small",
-                        ),
-                    },
+                resource_step = st.segmented_control(
+                    "工序", options=resource_steps,
+                    key=f"resource_step_{selected}",
                 )
-            if not read_only and st.button("保存工序资源", key="save_process_resources"):
-                new_res = [
-                    {"process_code": selected, "step_no": str(row["工序"]),
-                     "program_name": str(row["程序"] or ""),
-                     "device_models": _join(row["可执行设备型号"]),
-                     "needle_bed_models": _join(row["测试针床型号"]),
-                     "tray_models": _join(row["转运载具型号"])}
-                    for _, row in edited_res.iterrows() if _text(row["工序"])
-                ]
-                others = [r for r in resources if r["process_code"] != selected]
-                _save("process_step_resources", others + new_res)
-                st.toast("工序资源已保存")
-                st.rerun()
+                if not resource_step:
+                    resource_step = resource_steps[0]
+                step_no = str(resource_step)
+                current = res_by_step.get(step_no, {})
+                with st.container(border=True):
+                    left, right = st.columns([3, 2])
+                    code_options = [""] + program_codes
+                    code = left.selectbox(
+                        "程序号",
+                        options=code_options,
+                        index=code_options.index(str(current.get("program_code", ""))) if str(current.get("program_code", "")) in code_options else 0,
+                        key=f"resource_program_code_{selected}_{step_no}",
+                        disabled=read_only,
+                    )
+                    version_options = [""] + sorted(version_map.get(str(code), []))
+                    version = right.selectbox(
+                        "程序版本",
+                        options=version_options,
+                        index=version_options.index(str(current.get("program_version", ""))) if str(current.get("program_version", "")) in version_options else 0,
+                        key=f"resource_program_version_{selected}_{step_no}_{code or 'none'}",
+                        disabled=read_only,
+                    )
+                    plan_name = st.text_input(
+                        "程序方案名",
+                        value=str(current.get("program_plan_name", "")),
+                        key=f"resource_plan_name_{selected}_{step_no}",
+                        disabled=read_only,
+                    )
+                    c1, c2, c3 = st.columns(3)
+                    device_models = c1.multiselect(
+                        "可执行设备型号",
+                        options=device_models_all,
+                        default=_split(current.get("device_models", "")),
+                        key=f"resource_device_models_{selected}_{step_no}",
+                        disabled=read_only,
+                    )
+                    needle_models = c2.multiselect(
+                        "测试针床型号",
+                        options=needle_bed_models,
+                        default=_split(current.get("needle_bed_models", "")),
+                        key=f"resource_needle_models_{selected}_{step_no}",
+                        disabled=read_only,
+                    )
+                    tray_models = c3.multiselect(
+                        "转运载具型号",
+                        options=tray_models_all,
+                        default=_split(current.get("tray_models", "")),
+                        key=f"resource_tray_models_{selected}_{step_no}",
+                        disabled=read_only,
+                    )
+
+                if not read_only and st.button("保存工序资源", key="save_process_resources"):
+                    updated_by_step = {
+                        str(r["step_no"]): dict(r)
+                        for r in resources if r["process_code"] == selected
+                    }
+                    updated_by_step[step_no] = {
+                        "process_code": selected,
+                        "step_no": step_no,
+                        "program_code": str(code or ""),
+                        "program_version": str(version or ""),
+                        "program_plan_name": str(plan_name or ""),
+                        "device_models": _join(device_models),
+                        "needle_bed_models": _join(needle_models),
+                        "tray_models": _join(tray_models),
+                    }
+                    for resource_step_no in resource_steps:
+                        updated_by_step.setdefault(resource_step_no, {
+                            "process_code": selected,
+                            "step_no": resource_step_no,
+                            "program_code": "",
+                            "program_version": "",
+                            "program_plan_name": "",
+                            "device_models": "",
+                            "needle_bed_models": "",
+                            "tray_models": "",
+                        })
+                    new_res = [updated_by_step[step] for step in resource_steps]
+                    others = [r for r in resources if r["process_code"] != selected]
+                    _save("process_step_resources", others + new_res)
+                    st.toast("工序资源已保存")
+                    st.rerun()
     elif codes:
         st.info("请勾选上方工艺列表前面的勾选框查看工艺详情")
 

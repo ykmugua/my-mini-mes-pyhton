@@ -91,19 +91,35 @@ def ui_program_status_logs(limit: int = 30) -> list[dict]:
     return services.list_program_status_logs(limit)
 
 
-@router.post("/api/ui/program/publish")
-async def ui_publish_program(
+@router.post("/api/ui/programs")
+def ui_create_program(
+    program_code: str = Form(..., min_length=1),
     program_name: str = Form(..., min_length=1),
+    enabled: bool = Form(True),
+    remark: str = Form(""),
+) -> dict:
+    """新增程序主数据。"""
+    return services.create_program(
+        program_code=program_code,
+        program_name=program_name,
+        enabled=enabled,
+        remark=remark,
+    )
+
+
+@router.post("/api/ui/program-versions")
+async def ui_create_program_version(
+    program_code: str = Form(..., min_length=1),
     program_version: str = Form(..., min_length=1),
     manifest_hash: str = Form(..., min_length=1),
     version_description: str = Form(""),
     enabled: bool = Form(True),
     file: UploadFile = File(...),
 ) -> dict:
-    """新增程序：保存压缩包，并写入程序主数据/版本。"""
+    """新增程序版本：保存压缩包并写入程序版本。"""
     content = await file.read()
     return services.publish_program_file(
-        program_name=program_name,
+        program_code=program_code,
         program_version=program_version,
         manifest_hash=manifest_hash,
         version_description=version_description,

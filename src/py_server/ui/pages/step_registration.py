@@ -89,7 +89,6 @@ def _validate_steps(
     """执行 validate_steps。"""
     steps: list[dict[str, Any]] = []
     step_nos: set[str] = set()
-    step_names: set[str] = set()
 
     for row in rows:
         raw_step_no = row.get("工序号")
@@ -113,11 +112,8 @@ def _validate_steps(
             return None, "工序号和工序名不能为空"
         if step_no in step_nos:
             return None, "工序号不能重复"
-        if step_name.casefold() in step_names:
-            return None, "工序名不能重复"
 
         step_nos.add(step_no)
-        step_names.add(step_name.casefold())
         steps.append(
             {
                 "step_no": step_no,

@@ -66,6 +66,10 @@ class Result:
         row = self._result.fetchone()
         return Row(dict(row._mapping)) if row is not None else None
 
+    def scalar_one(self):
+        """执行 scalar_one。"""
+        return self._result.scalar_one()
+
     def fetchall(self) -> list[Row]:
         """执行 fetchall。"""
         return [Row(dict(row._mapping)) for row in self._result.fetchall()]

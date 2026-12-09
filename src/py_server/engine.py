@@ -164,7 +164,7 @@ needle_beds = Table(
 programs = Table(
     "programs", metadata,
     _pk(),
-    Column("program_id", Text, nullable=False, unique=True),
+    Column("program_code", Text, nullable=False, unique=True),
     Column("program_name", Text, nullable=False),
     Column("enabled", Integer, nullable=False, default=1, server_default="1"),
     Column("remark", Text, nullable=False, default="", server_default=""),
@@ -175,7 +175,7 @@ programs = Table(
 program_versions = Table(
     "program_versions", metadata,
     _pk(),
-    Column("program_id", Text, nullable=False),
+    Column("program_id", Integer, nullable=False),
     Column("program_version", Text, nullable=False),
     Column("manifest_hash", Text),
     Column("version_description", Text),
@@ -186,21 +186,22 @@ program_versions = Table(
     Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     UniqueConstraint("program_id", "program_version"),
     CheckConstraint("enabled IN (0, 1)"),
-    ForeignKeyConstraint(["program_id"], ["programs.program_id"], **_fk()),
+    ForeignKeyConstraint(["program_id"], ["programs.id"], **_fk()),
 )
 
 process_step_resources = Table(
     "process_step_resources", metadata,
     _pk(),
     Column("route_step_id", Integer, nullable=False, unique=True),
-    Column("program_version_id", Integer),
+    Column("program_code", Text, nullable=False, default="", server_default=""),
+    Column("program_version", Text, nullable=False, default="", server_default=""),
+    Column("program_plan_name", Text, nullable=False, default="", server_default=""),
     Column("device_models_json", Text),
     Column("tray_models_json", Text),
     Column("needle_bed_models_json", Text),
     Column("remark", Text, nullable=False, default="", server_default=""),
     Column("deleted", Integer, nullable=False, default=0, server_default="0"),
     ForeignKeyConstraint(["route_step_id"], ["process_routes.id"], **_fk()),
-    ForeignKeyConstraint(["program_version_id"], ["program_versions.id"], **_fk()),
 )
 
 upstream_devices = Table(

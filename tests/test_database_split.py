@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import text
 
 from py_server import services
-from py_server.repositories import flow_store
+from py_server.repositories import flow_store, master_data_repo
 from py_server.repositories.base import with_conn
 
 EXPECTED_TABLES = {
@@ -48,6 +48,27 @@ def test_unified_database_has_only_new_tables(isolated):
     assert "component_id" in record_columns
     assert "process_id" in record_columns
 
+
+def test_program_version_uses_surrogate_foreign_key_with_business_snapshot(client, bench):
+    services.create_program("PROG-FK-TEST", "FK_PROG")
+    result = services.publish_program_file(
+        "PROG-FK-TEST", "v1", "fw.zip", b"fk", manifest_hash="FKHASH"
+    )
+    with with_conn() as conn:
+        row = conn.execute(text(
+            "SELECT program_id FROM program_versions WHERE program_version='v1'"
+        )).fetchone()
+        program_row = conn.execute(text(
+            "SELECT id FROM programs WHERE program_code='PROG-FK-TEST'"
+        )).fetchone()
+    assert int(row[0]) == int(program_row[0])
+    with with_conn() as conn:
+        listed = master_data_repo.list_program_versions(conn)
+    assert any(
+        int(item.get("program_id", 0)) == int(program_row[0])
+        and item.get("program_code") == "PROG-FK-TEST"
+        for item in listed
+    )
 
 def test_flow_only_lock_is_listed_and_can_be_unlocked(client, isolated):
     """只有流转快照为 lock 时也应进入解锁列表并可留痕解锁。"""

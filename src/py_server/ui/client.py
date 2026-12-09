@@ -206,8 +206,27 @@ def replace_bindings(rows: list[dict]) -> int:
     return _request("POST", "/api/ui/bindings", json={"rows": rows})["count"]
 
 
-def publish_program_file(
+def create_program(
+    program_code: str,
     program_name: str,
+    enabled: bool = True,
+    remark: str = "",
+) -> dict:
+    """新增程序主数据。"""
+    return _request(
+        "POST",
+        "/api/ui/programs",
+        data={
+            "program_code": program_code,
+            "program_name": program_name,
+            "enabled": "true" if enabled else "false",
+            "remark": remark,
+        },
+    )
+
+
+def publish_program_version(
+    program_code: str,
     program_version: str,
     manifest_hash: str,
     filename: str,
@@ -215,12 +234,12 @@ def publish_program_file(
     version_description: str = "",
     enabled: bool = True,
 ) -> dict:
-    """新增程序并发布文件。"""
+    """新增程序版本并上传文件。"""
     return _request(
         "POST",
-        "/api/ui/program/publish",
+        "/api/ui/program-versions",
         data={
-            "program_name": program_name,
+            "program_code": program_code,
             "program_version": program_version,
             "manifest_hash": manifest_hash,
             "version_description": version_description,

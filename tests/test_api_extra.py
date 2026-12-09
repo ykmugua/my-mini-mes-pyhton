@@ -53,8 +53,9 @@ def test_program_status_is_compatibility_success(client):
 
 
 def test_program_file_publish_and_download(client, bench):
+    services.create_program("PROG-TEST-1", "P1")
     result = services.publish_program_file(
-        "P1", "v3", "fw.zip", b"hello-program-bytes", manifest_hash="ABC123",
+        "PROG-TEST-1", "v3", "fw.zip", b"hello-program-bytes", manifest_hash="ABC123",
     )
     response = client.get(result["url"])
     assert response.status_code == 200
@@ -63,6 +64,7 @@ def test_program_file_publish_and_download(client, bench):
     info = client.get("/api/program", params={"device_id": "TEST-01", "product": "P1"}).json()
     assert info["manifest_hash"] == "ABC123"
     assert info["sha256"] == result["sha256"]
+    assert Path(result["stored_path"]).name == "PROG-TEST-1_P1_v3.zip"
 
 def test_program_without_product_when_unique(client, bench):
     response = client.get("/api/program", params={"device_id": "TEST-01"})
@@ -82,15 +84,16 @@ def test_program_ambiguous_product_returns_400(client, bench):
 def test_program_publish_api_requires_manifest_hash(client, bench):
     """程序发布接口必须接收 manifestHash。"""
     response = client.post(
-        "/api/ui/program/publish",
-        data={"program_name": "P1", "program_version": "v4"},
+        "/api/ui/program-versions",
+        data={"program_code": "PROG-TEST-2", "program_version": "v4"},
         files={"file": ("fw.zip", b"archive", "application/zip")},
     )
     assert response.status_code == 422
 
+    services.create_program("PROG-TEST-2", "P2")
     response = client.post(
-        "/api/ui/program/publish",
-        data={"program_name": "P1", "program_version": "v4", "manifest_hash": "DEF456"},
+        "/api/ui/program-versions",
+        data={"program_code": "PROG-TEST-2", "program_version": "v4", "manifest_hash": "DEF456"},
         files={"file": ("fw.zip", b"archive", "application/zip")},
     )
     assert response.status_code == 200, response.text

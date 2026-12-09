@@ -98,7 +98,7 @@
   ],
   "programs": [
     {
-      "program_id": "FCT_Program",
+      "program_code": "FCT_Program",
       "program_name": "FCT_Program",
       "program_version": "v2.0.1",
       "version_description": "ICT测试程序",
@@ -108,7 +108,7 @@
       "enabled": 1
     },
     {
-      "program_id": "ICT_Program",
+      "program_code": "ICT_Program",
       "program_name": "ICT_Program",
       "program_version": "v1.0.0",
       "version_description": "FCT测试程序",
@@ -120,39 +120,39 @@
   ],
   "program_versions": [
     {
-      "program_id": "FCT_Program",
       "program_version": "v1.9.0",
       "version_description": "首版多型号功能测试程序",
       "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
-      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z"
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "program_id": "FCT_Program"
     },
     {
-      "program_id": "FCT_Program",
       "program_version": "v2.0.0",
       "version_description": "优化整包比对流程",
       "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
-      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z"
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "program_id": "FCT_Program"
     },
     {
-      "program_id": "FCT_Program",
       "program_version": "v2.0.1",
       "version_description": "修复型号切换后的参数缓存",
       "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
-      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z"
+      "download_url": "http://192.168.1.50:8000/programs/fw_FUNC-TEST_v2.0.1.7z",
+      "program_id": "FCT_Program"
     },
     {
-      "program_id": "ICT_Program",
       "program_version": "v0.9.0",
       "version_description": "终检程序试运行版本",
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip"
+      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip",
+      "program_id": "ICT_Program"
     },
     {
-      "program_id": "ICT_Program",
       "program_version": "v1.0.0",
       "version_description": "正式终检参数模板",
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip"
+      "download_url": "http://192.168.1.50:8000/programs/fw_FINAL-CHECK_v1.0.0.zip",
+      "program_id": "ICT_Program"
     }
   ],
   "needle_beds": [],

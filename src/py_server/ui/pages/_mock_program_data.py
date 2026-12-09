@@ -74,7 +74,7 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
     """返回一份新的占位数据，避免模块级可变状态在用户间共享。"""
     programs = [
         {
-            "program_id": 1,
+            "program_code": 1,
             "program_name": "TEST_MAIN",
             "program_version": "v1.2.0",
             "version_description": "增加压力检测与启动保护",
@@ -83,7 +83,7 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
             "step_no": "1",
         },
         {
-            "program_id": 2,
+            "program_code": 2,
             "program_name": "FUNC_TEST",
             "program_version": "v2.0.1",
             "version_description": "修复型号切换后的参数缓存",
@@ -92,7 +92,7 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
             "step_no": "2",
         },
         {
-            "program_id": 3,
+            "program_code": 3,
             "program_name": "FINAL_CHECK",
             "program_version": "v1.0.0",
             "version_description": "正式终检参数模板",
@@ -189,42 +189,42 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
         "programs": programs,
         "program_versions": [
             {
-                "program_id": 1,
+                "program_code": 1,
                 "program_version": "v1.0.0",
                 "version_description": "首版上电测试程序",
             },
             {
-                "program_id": 1,
+                "program_code": 1,
                 "program_version": "v1.1.0",
                 "version_description": "修复上电计时偏差",
             },
             {
-                "program_id": 1,
+                "program_code": 1,
                 "program_version": "v1.2.0",
                 "version_description": "增加压力检测与启动保护",
             },
             {
-                "program_id": 2,
+                "program_code": 2,
                 "program_version": "v1.9.0",
                 "version_description": "首版多型号功能测试程序",
             },
             {
-                "program_id": 2,
+                "program_code": 2,
                 "program_version": "v2.0.0",
                 "version_description": "优化整包比对流程",
             },
             {
-                "program_id": 2,
+                "program_code": 2,
                 "program_version": "v2.0.1",
                 "version_description": "修复型号切换后的参数缓存",
             },
             {
-                "program_id": 3,
+                "program_code": 3,
                 "program_version": "v0.9.0",
                 "version_description": "终检程序试运行版本",
             },
             {
-                "program_id": 3,
+                "program_code": 3,
                 "program_version": "v1.0.0",
                 "version_description": "正式终检参数模板",
             },
@@ -301,7 +301,7 @@ def initialize_program_state() -> None:
 
         steps = [str(step["step_no"]) for step in st.session_state["steps"]]
         default_descriptions = {
-            (str(item["program_id"]), str(item["program_version"])): str(
+            (str(item["program_code"]), str(item["program_version"])): str(
                 item["version_description"]
             )
             for item in defaults["program_versions"]
@@ -311,27 +311,27 @@ def initialize_program_state() -> None:
             if "step_no" not in program:
                 program["step_no"] = steps[index % len(steps)]
             if not any(
-                str(item["program_id"]) == str(program["program_id"])
+                str(item["program_code"]) == str(program["program_code"])
                 and item["program_version"] == program["program_version"]
                 for item in st.session_state["program_versions"]
             ):
                 st.session_state["program_versions"].append(
                     {
-                        "program_id": program["program_id"],
+                        "program_code": program["program_code"],
                         "program_version": program["program_version"],
                         "version_description": "",
                     }
                 )
             for item in st.session_state["program_versions"]:
                 if (
-                    str(item["program_id"]) == str(program["program_id"])
+                    str(item["program_code"]) == str(program["program_code"])
                     and item["program_version"] == program["program_version"]
                 ):
                     item.setdefault(
                         "version_description",
                         default_descriptions.get(
                             (
-                                str(program["program_id"]),
+                                str(program["program_code"]),
                                 str(program["program_version"]),
                             ),
                             "",
@@ -340,7 +340,7 @@ def initialize_program_state() -> None:
             program.setdefault(
                 "version_description",
                 default_descriptions.get(
-                    (str(program["program_id"]), str(program["program_version"])),
+                    (str(program["program_code"]), str(program["program_version"])),
                     "",
                 ),
             )
@@ -409,13 +409,13 @@ def program_select_label(
 
 
 def program_component_count(
-    program_id: int | str, program_components: list[dict[str, Any]]
+    program_code: int | str, program_components: list[dict[str, Any]]
 ) -> int:
     """执行 program_component_count。"""
     return sum(
         1
         for item in program_components
-        if str(item["program_id"]) == str(program_id)
+        if str(item.get("program_id", item.get("program_code", ""))) == str(program_code)
     )
 
 
@@ -435,12 +435,8 @@ def available_program_versions(
     """执行 available_program_versions。"""
     versions: list[str] = []
     for item in program_versions:
-        version = str(item["program_version"])
-        if version not in versions:
-            versions.append(version)
-    for program in programs:
-        version = str(program["program_version"])
-        if version not in versions:
+        version = str(item.get("program_version", "")).strip()
+        if version and version not in versions:
             versions.append(version)
     return versions
 
@@ -448,25 +444,25 @@ def available_program_versions(
 def program_version_description(
     programs: list[dict[str, Any]],
     program_versions: list[dict[str, Any]],
-    program_id: int | str,
+    program_code: int | str,
     version: str,
 ) -> str:
     """执行 program_version_description。"""
     for item in program_versions:
         if (
-            str(item["program_id"]) == str(program_id)
+            str(item.get("program_id", item.get("program_code", ""))) == str(program_code)
             and item["program_version"] == version
         ):
             return str(item.get("version_description", ""))
     for program in programs:
         if (
-            str(program["program_id"]) == str(program_id)
-            and program["program_version"] == version
+            str(program.get("program_code", "")) == str(program_code)
+            and str(program.get("program_version", "")) == version
         ):
             return str(program.get("version_description", ""))
     return ""
 
 
-def next_program_id(programs: list[dict[str, Any]]) -> int:
-    """执行 next_program_id。"""
-    return max((int(program["program_id"]) for program in programs), default=0) + 1
+def next_program_code(programs: list[dict[str, Any]]) -> int:
+    """执行 next_program_code。"""
+    return max((int(program["program_code"]) for program in programs), default=0) + 1

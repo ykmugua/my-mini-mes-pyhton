@@ -117,7 +117,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 - `download_program_file()`：下载程序压缩包，路径在 repository 中做安全校验；manifest 文件不落盘。
 - `get_program()`：设备拉取程序兼容空响应；新版不再记录拉取日志。
 - `post_program_status()`：设备上报程序版本、SHA256、自检结果。
-- `/api/ui/*`：页面读取程序主数据、历史版本并发布程序文件；程序绑定/漂移为兼容空响应。
+- `/api/ui/programs`：新增程序主数据；`/api/ui/program-versions`：选择已有程序新增版本并上传压缩包。
 
 #### `api/routers/device/test_result.py`
 
@@ -294,7 +294,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 - `page_program.py`、`page_variables.py`：旧版/简化页面入口。
 - `pages/registration_hub.py`：统一注册入口，用标签页承载程序、工序、设备、载具、组件。
 - `pages/process_config.py`：独立工艺配置页，支持工艺号修改、从模板新建、路线/资源维护。
-- `pages/program.py`：程序注册，支持程序名修改和版本维护。
+- `pages/program.py`：程序注册，用切换按钮分离“新增程序”和“新增版本”，支持程序列表、版本历史和软删除。
 
 ---
 

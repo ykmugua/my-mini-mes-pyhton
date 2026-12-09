@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any, Iterable
 
-from . import config, constants, db
+from . import config, constants, db, engine as eg
 from .application import device_status as _device_status_uc
 from .application import report_program_status as _report_program_status_uc
 from .application import report_test_result as _report_test_result_uc
@@ -42,6 +42,7 @@ from .repositories import (
     product_query_repo,
     workpiece_repo,
 )
+from sqlalchemy import select
 from .repositories.base import (
     Conn,
     with_conn,
@@ -208,7 +209,7 @@ def replace_bindings(rows: Iterable[dict]) -> int:
             {
                 "device_id": device_id,
                 "component_code": product,
-                "program_id": product,
+                "program_code": product,
                 "product": product,
                 "program_version": version,
                 "download_url": download_url,
@@ -232,25 +233,64 @@ def upsert_binding(device_id, product, program_version, download_url, sha256) ->
     }
 
 
+def create_program(program_code, program_name, enabled=True, remark="") -> dict:
+    """新增程序主数据，不创建程序版本。"""
+    program_code = _clean_text(program_code, "程序号").strip()
+    program_name = _clean_text(program_name, "程序名").strip()
+    if not program_code:
+        raise ServiceError("程序号不能为空")
+    if not program_name:
+        raise ServiceError("程序名不能为空")
+    with _tx() as conn:
+        exists = conn.execute(
+            select(eg.programs.c.id).where(eg.programs.c.program_code == program_code).limit(1)
+        ).fetchone()
+        if exists is not None:
+            raise ServiceError("程序号已存在")
+        conn.execute(eg.programs.insert().values(
+            program_code=program_code,
+            program_name=program_name,
+            enabled=1 if enabled else 0,
+            remark=remark or "",
+            deleted=0,
+        ))
+    return {"program_code": program_code, "program_name": program_name}
+
+
 def publish_program_file(
-    program_name, program_version, filename, content,
+    program_code, program_version, filename, content,
     manifest_hash, version_description="", enabled=True,
 ) -> dict:
-    """保存程序压缩包，并把压缩包 SHA256 / manifestHash 写入程序版本。"""
+    """保存程序压缩包，并把压缩包 SHA256 / manifestHash 写入已有程序的版本。"""
+    program_code = _clean_text(program_code, "程序号").strip()
+    program_version = _clean_text(program_version, "程序版本").strip()
+    if not program_code:
+        raise ServiceError("程序号不能为空")
+    if not program_version:
+        raise ServiceError("程序版本不能为空")
     manifest_hash = _clean_text(manifest_hash, "manifestHash").strip().upper()
     if not manifest_hash:
         raise ServiceError("manifestHash 不能为空")
+    with _read() as conn:
+        program = conn.execute(
+            select(eg.programs.c.id, eg.programs.c.program_name).where(
+                eg.programs.c.program_code == program_code,
+                eg.programs.c.deleted == 0,
+            ).limit(1)
+        ).fetchone()
+    if program is None:
+        raise ServiceError("程序号不存在")
+    program_name = program["program_name"]
     saved = program_files.save_program_file(
+        program_code=program_code,
         program_name=program_name,
         program_version=program_version,
         filename=filename,
         content=content,
     )
     with _tx() as conn:
-        program_id = master_data_repo.find_program_business_id(conn, program_name) or str(program_name)
-        master_data_repo.create_program_for_publish(conn, program_id, program_name)
         master_data_repo.upsert_program_version_for_publish(
-            conn, program_id, program_version,
+            conn, program_code, program_version,
             sha256=saved["sha256"],
             manifest_hash=manifest_hash,
             download_url=saved["url"],
@@ -258,7 +298,7 @@ def publish_program_file(
             enabled=enabled,
         )
     return {
-        "program_id": program_id,
+        "program_code": program_code,
         "program_name": program_name,
         "program_version": program_version,
         "stored_path": saved["stored_path"],

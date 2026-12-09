@@ -27,6 +27,23 @@ def _run(page_file: str | Path) -> AppTest:
     return at
 
 
+def test_program_version_bump_generation():
+    from py_server.ui.pages.program import _increment_program_version
+
+    assert _increment_program_version(["v1.2.3"], "MAJOR") == "v2.0.0"
+    assert _increment_program_version(["v1.2.3"], "MINOR") == "v1.3.0"
+    assert _increment_program_version(["v1.2.3"], "PATCH") == "v1.2.4"
+    assert _increment_program_version([], "PATCH") == "v1.0.0"
+
+
+
+def test_program_download_link_uses_browser_host_and_api_port():
+    from py_server.ui.pages.program import _download_href_with_headers
+
+    url = "http://172.130.64.122:8000/programs/TEST-MAX_v0.0.1.7z"
+    href = _download_href_with_headers(url, {"Host": "localhost:8501"})
+    assert href == "http://localhost:8000/programs/TEST-MAX_v0.0.1.7z"
+
 def test_main_app_renders_with_drift_alert(seeded):
     """主入口默认页（产线监控看板）可正常渲染。"""
     at = _run(MAIN_APP)
@@ -44,6 +61,26 @@ def test_login_form_submits_from_password_enter(seeded):
     assert at.session_state["mes_user"]["username"] == "admin"
     assert not at.session_state.get("mes_login_password")
 
+
+def test_program_page_readonly_with_version_does_not_use_legacy_columns(seeded):
+    from py_server import constants, services
+
+    services.create_program("TEST-PROG-UI", "TEST_UI")
+    services.publish_program_file(
+        "TEST-PROG-UI", "v1", "fw.zip", b"ui", manifest_hash="UIHASH"
+    )
+    at = AppTest.from_file(str(UI_DIR / "program_app.py"), default_timeout=90)
+    at.session_state["mes_user"] = {
+        "username": "viewer",
+        "role": constants.ROLE_OPERATOR,
+        "display_name": "viewer",
+        "enabled": True,
+    }
+    at.run()
+    assert not at.exception, [str(item.value) for item in at.exception]
+    at.session_state["program_readonly_editor"] = {"selection": {"rows": [0]}}
+    at.run()
+    assert not at.exception, [str(item.value) for item in at.exception]
 
 def test_program_page_editor_and_metrics(seeded):
     at = _run(UI_DIR / "program_app.py")

@@ -148,7 +148,7 @@ def execute(
                 raise UploadValidationError(f"programname 未注册：{program_name_raw}")
             program_version = conn.execute(
                 select(eg.program_versions.c.id).where(
-                    eg.program_versions.c.program_id == program["program_id"],
+                    eg.program_versions.c.program_id == int(program["id"] if "id" in program else program["program_code"]),
                     eg.program_versions.c.program_version == program_version_raw,
                 )
             ).fetchone()
