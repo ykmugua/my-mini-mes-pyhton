@@ -7,10 +7,7 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from .. import display
-
-from . import _common as master
-from ._mock_program_data import enabled_steps
+from . import display
 from .constants import (
     CREATE_PROCESS_BUTTON,
     CREATE_PROCESS_SECTION,
@@ -18,6 +15,8 @@ from .constants import (
     PROCESS_LIST_SECTION,
     SAVE_PROCESS_BUTTON,
 )
+from .registry import master_data as master
+from .registry._mock_program_data import enabled_steps
 
 
 def _text(value: Any) -> str:
@@ -98,7 +97,7 @@ def _request_resource_delete() -> None:
 def render_page() -> None:
     """渲染page。"""
     master.ensure_master_data()
-    from . import registry_helpers as helpers
+    from .registry import registry_helpers as helpers
 
     read_only = not helpers.is_editable()
     processes: list[dict[str, Any]] = st.session_state.get("processes", [])
@@ -164,7 +163,7 @@ def render_page() -> None:
                             "备注": template_process.get("remark", ""),
                             "绑定组件": template_process.get("component_no", ""),
                         }
-                        from . import registry_helpers as helpers
+                        from .registry import registry_helpers as helpers
 
                         filled = helpers.fill_missing_text_values(filled, template_values)
                     new_processes = list(processes) + [{

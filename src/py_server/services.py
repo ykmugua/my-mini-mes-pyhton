@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any, Iterable
 
 from . import config, constants, db, engine as eg
@@ -32,6 +32,7 @@ from .repositories import (
     binding_repo,
     device_heartbeat_repo,
     dashboard_repo,
+    dashboard_statistics_repo,
     log_repo,
     master_data_repo,
     open_variable_repo,
@@ -768,6 +769,55 @@ def station_summary(device_id: str) -> dict | None:
     return station_repo.get_by_device(device_id)
 
 
+def station_barcode_cards(device_id: str) -> list[dict]:
+    """读取设备最新工件所在载具的全部在制工件，作为看板条码卡片。"""
+    device_id = _clean_text(device_id, "设备标识")
+    summary = station_repo.get_by_device(device_id)
+    if not summary:
+        return []
+    latest_barcode = str(summary.get("barcode") or "").strip()
+    if not latest_barcode or latest_barcode == "无条码":
+        return []
+    latest_active = active_product_repo.get_active(latest_barcode)
+    rows: list[dict] = []
+    traycode = str((latest_active or {}).get("traycode") or "").strip()
+    if traycode and traycode != "/":
+        rows = active_product_repo.list_active(traycode=traycode)
+    if not rows:
+        rows = [latest_active] if latest_active else [{
+            "barcode": latest_barcode,
+            "traycode": "/",
+            "tray_slot": "",
+            "board_status": "",
+            "current_step": "",
+        }]
+    if all(str(row.get("barcode") or "") != latest_barcode for row in rows):
+        rows.insert(0, {
+            "barcode": latest_barcode,
+            "traycode": traycode or "/",
+            "tray_slot": "",
+            "board_status": "",
+            "current_step": "",
+        })
+
+    def _sort_key(row: dict) -> tuple[int, str]:
+        raw_slot = str(row.get("tray_slot") or "")
+        slot = int(raw_slot) if raw_slot.isdigit() else 10**9
+        return slot, str(row.get("barcode") or "")
+
+    return [
+        {
+            "barcode": str(row.get("barcode") or ""),
+            "traycode": str(row.get("traycode") or "/"),
+            "tray_slot": str(row.get("tray_slot") or ""),
+            "board_status": str(row.get("board_status") or ""),
+            "current_step": str(row.get("current_step") or ""),
+        }
+        for row in sorted(rows, key=_sort_key)
+        if str(row.get("barcode") or "").strip()
+    ]
+
+
 def device_status(device_id: str) -> dict:
     """按设备读取看板卡片显示状态；UI 通过 HTTP 获取。"""
     device_id = _clean_text(device_id, "设备标识")
@@ -866,6 +916,40 @@ def dashboard_snapshot(device_filter: str | None = None) -> dict:
         ],
         "latest": snap["latest"],
     }
+
+
+def dashboard_statistics(
+    *,
+    monthly_start_year: int,
+    monthly_end_year: int,
+    daily_start_date: date,
+    daily_end_date: date,
+    hourly_date: date,
+    process_code: str | None = None,
+    component_code: str | None = None,
+    step_no: str | None = None,
+    device_code: str | None = None,
+) -> dict:
+    """读取监控统计页数据。"""
+    try:
+        return dashboard_statistics_repo.statistics_snapshot(
+            monthly_start_year=monthly_start_year,
+            monthly_end_year=monthly_end_year,
+            daily_start_date=daily_start_date,
+            daily_end_date=daily_end_date,
+            hourly_date=hourly_date,
+            process_code=(process_code or "").strip() or None,
+            component_code=(component_code or "").strip() or None,
+            step_no=(step_no or "").strip() or None,
+            device_code=(device_code or "").strip() or None,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+def dashboard_statistics_options() -> dict:
+    """读取统计页下拉筛选选项。"""
+    return dashboard_statistics_repo.statistics_options()
 
 
 # -----------------------------------------------------------------------------

@@ -18,8 +18,8 @@ import pandas as pd
 import streamlit as st
 
 
-from . import _common as master
-from .constants import (
+from . import master_data as master
+from ..constants import (
     BLANK_TEMPLATE,
     COPY_SUFFIX_ALNUM,
     EMPTY_TEXT_VALUES,

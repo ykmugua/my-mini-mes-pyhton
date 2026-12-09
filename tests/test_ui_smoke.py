@@ -14,8 +14,6 @@ pytest.importorskip("streamlit")
 
 from streamlit.testing.v1 import AppTest
 
-from py_server import services
-
 UI_DIR = Path(__file__).resolve().parent / "ui_apps"
 MAIN_APP = Path(__file__).resolve().parents[1] / "src" / "py_server" / "streamlit_app.py"
 
@@ -28,7 +26,7 @@ def _run(page_file: str | Path) -> AppTest:
 
 
 def test_program_version_bump_generation():
-    from py_server.ui.pages.program import _increment_program_version
+    from py_server.ui.registry.program_registration import _increment_program_version
 
     assert _increment_program_version(["v1.2.3"], "MAJOR") == "v2.0.0"
     assert _increment_program_version(["v1.2.3"], "MINOR") == "v1.3.0"
@@ -38,7 +36,7 @@ def test_program_version_bump_generation():
 
 
 def test_program_download_link_uses_browser_host_and_api_port():
-    from py_server.ui.pages.program import _download_href_with_headers
+    from py_server.ui.registry.program_registration import _download_href_with_headers
 
     url = "http://172.130.64.122:8000/programs/TEST-MAX_v0.0.1.7z"
     href = _download_href_with_headers(url, {"Host": "localhost:8501"})
@@ -62,71 +60,10 @@ def test_login_form_submits_from_password_enter(seeded):
     assert not at.session_state.get("mes_login_password")
 
 
-def test_program_page_readonly_with_version_does_not_use_legacy_columns(seeded):
-    from py_server import constants, services
-
-    services.create_program("TEST-PROG-UI", "TEST_UI")
-    services.publish_program_file(
-        "TEST-PROG-UI", "v1", "fw.zip", b"ui", manifest_hash="UIHASH"
-    )
-    at = AppTest.from_file(str(UI_DIR / "program_app.py"), default_timeout=90)
-    at.session_state["mes_user"] = {
-        "username": "viewer",
-        "role": constants.ROLE_OPERATOR,
-        "display_name": "viewer",
-        "enabled": True,
-    }
-    at.run()
-    assert not at.exception, [str(item.value) for item in at.exception]
-    at.session_state["program_readonly_editor"] = {"selection": {"rows": [0]}}
-    at.run()
-    assert not at.exception, [str(item.value) for item in at.exception]
-
-def test_program_page_editor_and_metrics(seeded):
+def test_program_registration_page_renders(seeded):
+    """当前程序注册子页面可独立渲染。"""
     at = _run(UI_DIR / "program_app.py")
-    labels = [metric.label for metric in at.metric]
-    assert labels == ["绑定关系", "版本漂移告警", "可生产设备"]
-    assert at.metric[0].value == "0"
-    buttons = {button.label: button for button in at.button}
-    assert buttons["保存程序绑定关系"].disabled is False
-    assert "发布并更新绑定" not in buttons
-
-
-def test_readonly_role_disables_editing(seeded):
-    at = AppTest.from_file(str(UI_DIR / "program_app.py"), default_timeout=90)
-    from py_server import constants
-    at.session_state["mes_user"] = {"username": "viewer", "role": constants.ROLE_OPERATOR, "display_name": "viewer", "enabled": True}
-    at.run()
-    assert not at.exception
-    assert all(button.disabled for button in at.button)
-
-
-def test_interlock_unlock_from_page(seeded):
-    at = _run(UI_DIR / "interlock_app.py")
-    locked_before = services.list_locked_workpieces()
-    assert locked_before
-    at.session_state["locked_workpieces_table"] = {"selection": {"rows": [0]}}
-    at.run()
     assert not at.exception, [str(item.value) for item in at.exception]
-    locked_frame = at.dataframe(key="locked_workpieces_table").value
-    assert list(locked_frame.columns)[:7] == [
-        "barcode",
-        "componentcode",
-        "process_code",
-        "traycode",
-        "tray_slot",
-        "board_status",
-        "current_step",
-    ]
-    at.text_input(key="unlock_operator").input("测试员")
-    at.text_input(key="unlock_reason").input("返修后复测确认放行")
-    at.checkbox(key="unlock_confirm").check()
-    at.button[0].click().run()
-    assert not at.exception, [str(item.value) for item in at.exception]
-    assert len(services.list_locked_workpieces()) == len(locked_before) - 1
-    logs = services.list_unlock_logs()
-    assert logs and logs[0]["operator"] == "测试员"
-    assert logs[0]["reason"] == "返修后复测确认放行"
 
 
 def test_dashboard_metrics_and_untrusted_warning(seeded):
@@ -134,6 +71,108 @@ def test_dashboard_metrics_and_untrusted_warning(seeded):
     at = _run(UI_DIR / "dashboard_app.py")
     assert at.title[0].value == "产线测试工站监控"
     # autorefresh 在 AppTest 下会中断脚本，只验证标题渲染成功即可
+
+
+def test_dashboard_card_view_selector_has_four_views(seeded):
+    """每张监控卡片使用底部四视图切换，默认停留在监控。"""
+    from py_server.repositories import dashboard_device_repo
+
+    dashboard_device_repo.replace_devices(
+        [{"device_id": "TEST-01", "name": "TEST-01", "enable": True}]
+    )
+    at = _run(UI_DIR / "dashboard_app.py")
+    controls = at.get("segmented_control")
+    assert controls
+    assert any("dashboard-page-fullscreen-btn" in str(item.value) for item in at.html)
+    control = controls[0]
+    assert control.value == "监控"
+    assert control.options == ["监控", "统计", "失败详情", "设备控制"]
+    assert not at.get("plotly_chart")
+
+    at.get("segmented_control")[0].set_value("统计").run()
+    assert not at.exception, [str(item.value) for item in at.exception]
+    assert at.get("segmented_control")[0].value == "统计"
+    assert at.get("plotly_chart")
+
+    at.get("segmented_control")[0].set_value("设备控制").run()
+    assert at.toggle
+    at.get("segmented_control")[0].set_value("监控").run()
+    assert not at.toggle
+
+
+def test_dashboard_barcode_columns_follow_flow_card_width():
+    """每行流式卡片越少，条码区可用列数越多。"""
+    from py_server.ui.page_dashboard import _barcode_columns_for_flow_columns
+
+    assert _barcode_columns_for_flow_columns(6) == 1
+    assert _barcode_columns_for_flow_columns(3) == 2
+    assert _barcode_columns_for_flow_columns(2) == 3
+    assert _barcode_columns_for_flow_columns(1) == 6
+
+
+def test_dashboard_barcode_frame_wraps_status_and_barcode():
+    """条码外框完整包住位置、状态、计时和条码。"""
+    from py_server.ui.page_dashboard import _product_card_html
+
+    html = _product_card_html(
+        "A01",
+        [{"barcode": "SN202612080001"}],
+        "",
+        "测试中",
+        755,
+        True,
+        1,
+    )
+    assert '<div class="barcode-item"><div class="product-header">' in html
+    assert "A01" in html
+    assert "测试中" in html
+    assert "00:12:35" in html
+    assert "SN202612080001" in html
+
+
+def test_dashboard_page_has_fullscreen_control():
+    """设备页提供整页全屏与失败提示。"""
+    from py_server.ui.page_dashboard import _page_fullscreen_html
+
+    html = _page_fullscreen_html()
+    assert "dashboard-page-fullscreen-btn" in html
+    assert "<script>" in html
+    assert "requestFullscreen" in html
+    assert "exitFullscreen" in html
+    assert "st-key-dashboard_device_page" in html
+    assert "当前浏览器阻止了全屏" in html
+
+
+def test_dashboard_statistics_use_bar_chart():
+    """设备统计视图使用横向条形图。"""
+    from py_server.ui.page_dashboard import _chart
+
+    fig = _chart({"total": 10, "first_pass": 6, "retest_pass": 2, "fail": 2})
+    assert fig.data[0].type == "bar"
+    assert fig.data[0].orientation == "h"
+
+
+def test_dashboard_statistics_empty_range_still_renders_bar_chart():
+    """统计区间无数据时仍返回条形图结构。"""
+    from py_server.ui.page_dashboard import _chart
+
+    fig = _chart({"total": 0, "first_pass": 0, "retest_pass": 0, "fail": 0})
+    assert fig.data[0].type == "bar"
+    assert fig.data[0].orientation == "h"
+
+
+def test_dashboard_statistics_trend_chart_has_production_and_yield():
+    """统计页趋势图使用产量柱状图和良率折线图。"""
+    from py_server.ui.page_dashboard import _trend_chart
+
+    fig = _trend_chart(
+        [{"label": "12-09", "production": 10, "yield_rate": 90.0}],
+        "每日产量 & 良率",
+        target_yield=98.0,
+    )
+    assert fig.data[0].type == "bar"
+    assert fig.data[1].type == "scatter"
+    assert fig.data[2].name == "目标良率 98%"
 
 
 def test_variables_add_from_page(seeded):

@@ -31,7 +31,8 @@ def resolve_display_status(
     testing_since = runtime_state.testing_since(device_id)
 
     if not enabled:
-        return {"status": constants.DEVICE_STATUS_DISABLED, "elapsed": None, "show_timer": False}
+        elapsed = max(0, now - int(status_since)) if status_since else 0
+        return {"status": constants.DEVICE_STATUS_DISABLED, "elapsed": elapsed, "show_timer": True}
     if last_seen is None or now - int(last_seen) > heartbeat_timeout:
         return {"status": constants.DEVICE_STATUS_OFFLINE, "elapsed": None, "show_timer": False}
 

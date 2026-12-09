@@ -12,9 +12,9 @@ import streamlit as st
 
 from .. import display
 
-from . import _common as master
+from . import master_data as master
 from .. import client
-from .constants import (
+from ..constants import (
     ACTIVE_PROGRAMS_SECTION,
     CREATE_PROGRAM_BUTTON,
     CREATE_PROGRAM_MODE_PROGRAM,

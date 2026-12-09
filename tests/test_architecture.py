@@ -72,6 +72,26 @@ def test_dashboard_config_static():
     assert "redis" not in text.lower()
 
 
+def test_dashboard_order_sort_uses_stable_component_and_no_immediate_rerun():
+    """拖拽排序保存后不得重建整页，避免卡片闪烁。"""
+    text = (SRC / "ui" / "page_dashboard.py").read_text(encoding="utf-8")
+    start = text.index("def _render_display_order")
+    section = text[start : text.index("def _render_cards_fragment", start)]
+    assert 'key="dashboard_device_order_sort"' in section
+    assert "st.rerun()" not in section
+
+
+def test_dashboard_monitor_and_display_settings_are_merged():
+    """监控设备管理和显示设置共用一个折叠区，旧时间查询已移除。"""
+    text = (SRC / "ui" / "page_dashboard.py").read_text(encoding="utf-8")
+    assert "with st.expander(MONITOR_SETTINGS_SECTION" in text
+    assert "_render_display_order(all_config)" in text
+    assert "stat_time_query" not in text
+    start = text.index("def _render_display_order")
+    section = text[start : text.index("def _render_cards_fragment", start)]
+    assert "st.expander(" not in section
+
+
 def test_dashboard_devices_table_fields():
     """设备看板配置存于 mes.db 的 dashboard_devices 表。"""
     src = (SRC / "repositories" / "dashboard_device_repo.py").read_text(encoding="utf-8")
@@ -104,17 +124,21 @@ def test_no_unused_ui_thin_wrappers():
     """guards/sidebar 只是无人使用的 re-export，统一由 common 提供。"""
     assert not (SRC / "ui" / "guards.py").exists()
     assert not (SRC / "ui" / "sidebar.py").exists()
+    assert not list((SRC / "ui" / "pages").glob("*.py"))
+    assert (SRC / "ui" / "page_process_config.py").exists()
+    assert (SRC / "ui" / "registry" / "registration_hub.py").exists()
+    assert (SRC / "ui" / "constants.py").exists()
 
 
 def test_registry_pages_share_common_helpers():
     """四类注册页必须复用同一套公共逻辑和常量。"""
-    helper = (SRC / "ui" / "pages" / "registry_helpers.py").read_text(encoding="utf-8")
-    constants = (SRC / "ui" / "pages" / "constants.py").read_text(encoding="utf-8")
+    helper = (SRC / "ui" / "registry" / "registry_helpers.py").read_text(encoding="utf-8")
+    constants = (SRC / "ui" / "constants.py").read_text(encoding="utf-8")
     for name in ("clean_text", "is_editable", "make_frame", "request_delete", "save_rows"):
         assert f"def {name}" in helper
     for name in ("ROLE_EDIT", "ROLE_VIEW", "ENABLED_OPTIONS", "EMPTY_TEXT_VALUES"):
         assert name in constants
-    for page in ("device_registration.py", "tray_registration.py", "needle_bed_registration.py", "step_registration.py", "product_management.py"):
-        text = (SRC / "ui" / "pages" / page).read_text(encoding="utf-8")
+    for page in ("device_registration.py", "tray_registration.py", "needle_bed_registration.py", "step_registration.py", "component_registration.py"):
+        text = (SRC / "ui" / "registry" / page).read_text(encoding="utf-8")
         assert "registry_helpers" in text, page
-        assert "from .constants import" in text, page
+        assert "from ..constants import" in text, page

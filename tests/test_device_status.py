@@ -13,7 +13,8 @@ def test_disabled_has_priority(client):
         now_ts=10,
     )
     assert state["status"] == constants.DEVICE_STATUS_DISABLED
-    assert state["show_timer"] is False
+    assert state["elapsed"] == 9
+    assert state["show_timer"] is True
 
 
 def test_offline_when_no_heartbeat(client):

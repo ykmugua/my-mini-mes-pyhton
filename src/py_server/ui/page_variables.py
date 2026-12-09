@@ -9,7 +9,7 @@ from . import display
 
 from . import client, common
 from .client import ApiError as ServiceError
-from .pages.constants import (
+from .constants import (
     CREATE_VARIABLE_SECTION,
     PAGE_TITLE_VARIABLES,
     SAVE_VARIABLES_BUTTON,

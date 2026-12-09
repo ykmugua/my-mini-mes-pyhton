@@ -608,7 +608,7 @@ def test_workbench_unlock_can_choose_target_step(client, workbench_seeded):
     assert overview[0]["current_step"] == "2"
 
 
-def test_tag_page_delete_api_removes_entire_tray_status(
+def test_workbench_tray_delete_api_removes_entire_tray_status(
     client, workbench_seeded
 ):
     barcodes = ["TAG-DELETE-0001", "TAG-DELETE-0002"]
@@ -649,7 +649,7 @@ def test_tag_page_delete_api_removes_entire_tray_status(
     assert detail.status_code == 200
 
 
-def test_tag_page_lists_status_without_enabled_and_confirms_delete(
+def test_workbench_tray_list_status_without_enabled_and_confirms_delete(
     client, workbench_seeded
 ):
     barcodes = ["TAG-PAGE-0001", "TAG-PAGE-0002"]
@@ -792,7 +792,7 @@ def test_terminal_result_keeps_only_reported_workpiece_status(
     assert all(row["device_code"] != "托盘解绑" for row in flow)
 
 
-def test_tag_page_shows_only_flowing_trays(
+def test_workbench_tray_list_shows_only_flowing_trays(
     client,
     workbench_seeded,
 ):

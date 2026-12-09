@@ -264,15 +264,15 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 - `_cached_get()`：失败时返回 session_state 中上次成功数据，并显示降级提示；
 - 其余函数按业务分组包装 FastAPI 接口。
 
-#### `ui/common.py`、`ui/pages/_common.py`
+#### `ui/common.py`、`ui/registry/master_data.py`
 
 - `common.init_session()`：初始化操作员、角色；
 - `common.can_edit()`：统一权限判断；
 - `common.show_error()`：显示接口降级提示；
-- `pages/_common.py::ensure_master_data()`：首次加载主数据，失败时写入空列表避免页面崩溃；
-- `pages/_common.py::save_key()`：保存当前 session_state 中的主数据到后端。
+- `registry/master_data.py::ensure_master_data()`：首次加载主数据，失败时写入空列表避免页面崩溃；
+- `registry/master_data.py::save_key()`：保存当前 session_state 中的主数据到后端。
 
-#### 注册页通用骨架：`ui/pages/registry_helpers.py`、`constants.py`
+#### 注册页通用骨架：`ui/registry/registry_helpers.py`、`ui/constants.py`
 
 设备、载具、工序、组件四类注册页已经统一到同一套逻辑：
 
@@ -289,12 +289,12 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 - `page_dashboard.py`：测试数据看板。
 - `page_workbench.py`：工位操作台（手动入站、入线状态、托盘解绑、产品解锁）。
-- `tag_page.py`：入线状态内容与删除弹窗。
+- `workbench_tray_list.py`：已绑定载具列表与解绑弹窗。
 - `page_product_query.py`：产品流转查询、测试报告查询、测试履历。
-- `page_program.py`、`page_variables.py`：旧版/简化页面入口。
-- `pages/registration_hub.py`：统一注册入口，用标签页承载程序、工序、设备、载具、组件。
-- `pages/process_config.py`：独立工艺配置页，支持工艺号修改、从模板新建、路线/资源维护。
-- `pages/program.py`：程序注册，用切换按钮分离“新增程序”和“新增版本”，支持程序列表、版本历史和软删除。
+- `page_variables.py`：开放性变量页面。
+- `registry/registration_hub.py`：统一注册入口，用标签页承载程序、工序、设备、载具、组件。
+- `page_process_config.py`：独立工艺配置页，支持工艺号修改、从模板新建、路线/资源维护。
+- `registry/program_registration.py`：程序注册，用切换按钮分离“新增程序”和“新增版本”，支持程序列表、版本历史和软删除。
 
 ---
 
@@ -439,7 +439,7 @@ DELETE /api/ui/product/flow 或 /tray-flow
 之前散落在代码中的协议/状态字符串已集中到：
 
 - `src/py_server/constants.py`：跨层业务常量；
-- `src/py_server/ui/pages/constants.py`：UI 常量；
+- `src/py_server/ui/constants.py`：UI 常量；
 - `domain/*` 中的 Enum：领域状态值。
 
 后续新增状态或协议字段时，应优先在这些位置定义常量，避免直接写字符串。

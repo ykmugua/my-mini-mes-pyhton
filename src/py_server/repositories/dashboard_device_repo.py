@@ -52,7 +52,7 @@ def replace_devices(rows: list[dict], *, conn: Conn | None = None) -> list[dict]
                 step_no=str(row.get("step_no") or ""),
                 step_name=str(row.get("step_name") or ""),
                 enable=1 if row.get("enable", True) else 0,
-                sort_order=int(row.get("sort_order") or order),
+                sort_order=order,
                 created_at=now,
                 updated_at=now,
             )

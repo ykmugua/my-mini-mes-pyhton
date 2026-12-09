@@ -9,10 +9,10 @@ import streamlit as st
 
 from . import display
 
-from . import client, common, tag_page
+from . import client, common, workbench_tray_list
 from .client import ApiError as ServiceError
 from ..constants import MISSING_TRAYCODE, is_missing_traycode
-from .pages.constants import (
+from .constants import (
     ACTIVE_AND_TRAY_SECTION,
     LOCKED_WORKPIECES_SECTION,
     PAGE_TITLE_WORKBENCH,
@@ -877,7 +877,7 @@ def _render_active_and_tray(*, read_only: bool) -> None:
             return
 
         if view == VIEW_BY_TRAY:
-            tag_page.render_rows(rows=filtered, read_only=read_only)
+            workbench_tray_list.render_rows(rows=filtered, read_only=read_only)
             return
 
         frame = _active_product_frame(filtered)

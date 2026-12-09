@@ -32,12 +32,13 @@ def test_effective_stat_range_default_uses_now_each_call(monkeypatch):
     assert end == second
 
 
-def test_apply_stat_range_fills_missing_custom_bound(monkeypatch):
-    """自定义模式只填开始时间时，结束时间保持动态 now。"""
+def test_effective_stat_range_ignores_stale_custom_range(monkeypatch):
+    """旧自定义区间必须被忽略，设备页和工序页始终统计当天。"""
     now = datetime(2026, 11, 25, 14, 30, 0)
     state = {
-        "stat_time_start": now,
-        "stat_time_end": None,
+        "stat_range_mode": "custom",
+        "stat_range_start": datetime(2026, 11, 1, 0, 0, 0),
+        "stat_range_end": datetime(2026, 11, 10, 0, 0, 0),
     }
     monkeypatch.setattr(page_dashboard.st, "session_state", state)
 
@@ -50,8 +51,6 @@ def test_apply_stat_range_fills_missing_custom_bound(monkeypatch):
 
     monkeypatch.setattr(page_dashboard, "datetime", FixedDateTime)
 
-    page_dashboard._apply_stat_range()
     start, end = page_dashboard._effective_stat_range()
-    assert state["stat_range_mode"] == "custom"
-    assert start == now
-    assert end is None
+    assert start == now.replace(hour=0, minute=0, second=0, microsecond=0)
+    assert end == now

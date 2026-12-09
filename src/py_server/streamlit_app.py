@@ -5,11 +5,12 @@ from __future__ import annotations
 import streamlit as st
 
 from py_server.ui import common
+from py_server.ui import page_process_config
 from py_server.ui.page_dashboard import render as render_dashboard
 from py_server.ui.page_product_query import render as render_product_query
 from py_server.ui.page_variables import render as render_variables
 from py_server.ui.page_workbench import render as render_workbench
-from py_server.ui.pages import process_config, registration_hub
+from py_server.ui.registry import registration_hub
 
 st.set_page_config(
     page_title="产线MES管理系统",
@@ -41,7 +42,7 @@ navigation = st.navigation(
             url_path="registry",
         ),
         st.Page(
-            process_config.render_page,
+            page_process_config.render_page,
             title="工艺配置",
             icon="⚙️",
             url_path="process_config",

@@ -257,8 +257,8 @@
 4. `page_workbench.py`
 5. `page_product_query.py`
 6. `page_variables.py`
-7. `pages/registration_hub.py`
-8. `pages/process_config.py`
+7. `registry/registration_hub.py`
+8. `page_process_config.py`
 
 目标：
 
@@ -272,12 +272,12 @@
 | --- | --- |
 | `ui/client.py` | 唯一 HTTP 客户端；所有请求从这里发出 |
 | `ui/common.py` | 侧边栏、权限、错误提示、operator |
-| `tag_page.py` | 当前已绑定托盘列表与行内解绑按钮 |
+| `workbench_tray_list.py` | 当前已绑定载具列表与行内解绑按钮 |
 | `page_dashboard.py` | 测试数据看板；卡片数据从 统一库 data/mes.db 统计，状态从 station 接口来 |
 | `page_workbench.py` | 工位操作台：入站、当前托盘、解绑、产品解锁 |
 | `page_product_query.py` | 产品流转查询与测试报告查询 |
-| `pages/registration_hub.py` | 注册配置总入口 |
-| `pages/process_config.py` | 工艺配置 |
+| `registry/registration_hub.py` | 注册配置总入口 |
+| `page_process_config.py` | 工艺配置 |
 
 ---
 

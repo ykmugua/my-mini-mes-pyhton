@@ -9,7 +9,7 @@ from . import display
 
 from . import client, common
 from .client import ApiError as ServiceError
-from .pages.constants import (
+from .constants import (
     PAGE_TITLE_PRODUCT_QUERY,
     QUERY_BUTTON,
     QUERY_CONDITIONS_SECTION,

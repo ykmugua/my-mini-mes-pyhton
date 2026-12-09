@@ -37,6 +37,124 @@ def test_device_enable_from_config(client):
     assert missing.status_code == 404
 
 
+def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch):
+    """看板条码卡片来自最新工件所在载具，并按仓号排序。"""
+    from py_server.repositories import active_product_repo
+
+    monkeypatch.setattr(
+        services.station_repo,
+        "get_by_device",
+        lambda device_id: {"device_id": device_id, "barcode": "B5"},
+    )
+    monkeypatch.setattr(
+        active_product_repo,
+        "get_active",
+        lambda barcode: {"barcode": barcode, "traycode": "T-LANE"},
+    )
+    rows = [
+        {"barcode": f"B{slot}", "traycode": "T-LANE", "tray_slot": str(slot)}
+        for slot in (5, 3, 1, 4, 2)
+    ]
+    monkeypatch.setattr(
+        active_product_repo,
+        "list_active",
+        lambda *, traycode: rows if traycode == "T-LANE" else [],
+    )
+
+    response = client.get("/api/ui/stations/TEST-01/barcodes")
+
+    assert response.status_code == 200
+    assert [row["barcode"] for row in response.json()] == ["B1", "B2", "B3", "B4", "B5"]
+
+
+def test_dashboard_device_replace_uses_list_order_for_sort_order(isolated):
+    """拖拽后整表保存必须按新列表顺序持久化。"""
+    from py_server.repositories import dashboard_device_repo
+
+    first = dashboard_device_repo.replace_devices(
+        [
+            {"device_id": "D-ORDER-1", "name": "D-ORDER-1", "sort_order": 0},
+            {"device_id": "D-ORDER-2", "name": "D-ORDER-2", "sort_order": 1},
+        ]
+    )
+    assert [row["device_id"] for row in first] == ["D-ORDER-1", "D-ORDER-2"]
+
+    second = dashboard_device_repo.replace_devices(
+        [
+            {"device_id": "D-ORDER-2", "name": "D-ORDER-2", "sort_order": 1},
+            {"device_id": "D-ORDER-1", "name": "D-ORDER-1", "sort_order": 0},
+        ]
+    )
+    assert [row["device_id"] for row in second] == ["D-ORDER-2", "D-ORDER-1"]
+
+
+def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_master):
+    """统计页只计最终报告，并按工件条码去重计算产量和良率。"""
+    from datetime import date
+
+    today_value = date.today()
+    today = today_value.isoformat()
+    protocol_today = "2020/01/01"
+
+    def upload(barcode: str, result: str, executed_at: str, final: bool):
+        response = client.post(
+            "/api/v1/test-results",
+            json={
+                "barcode": barcode,
+                "componentcode": "P-1001",
+                "devicecode": "TEST-01",
+                "fixturecode": "/",
+                "testunit": "1",
+                "programname": "TEST_MAIN",
+                "programversion": "v1.2.0",
+                "testexecutetime": executed_at,
+                "testlongtime": "00:00:01.000",
+                "result": result,
+                "isfinalreport": "true" if final else "false",
+                "details": [
+                    {
+                        "TestItem": "统计测试",
+                        "TestStep": f"STEP-{barcode}",
+                        "StandardValue": "1",
+                        "UpperValue": "2",
+                        "LowerValue": "0",
+                        "MeasureValue": "1",
+                        "TestResult": "true" if result == "PASS" else "false",
+                        "TestBeginTime": "10:00:00.000",
+                        "TestEndTime": "10:00:01.000",
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["success"] is True, response.json()
+
+    upload("STAT-PASS", "PASS", f"{protocol_today} 10:00:00.000", True)
+    upload("STAT-FAIL", "FAIL", f"{protocol_today} 11:00:00.000", True)
+    upload("STAT-RETEST", "PASS", f"{protocol_today} 12:00:00.000", False)
+
+    response = client.get(
+        "/api/ui/dashboard/statistics",
+        params={
+            "monthly_start_year": today_value.year,
+            "monthly_end_year": today_value.year,
+            "daily_start_date": today,
+            "daily_end_date": today,
+            "hourly_date": today,
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["kpis"]["today"]["production"] == 2
+    assert body["kpis"]["today"]["yield_rate"] == 50.0
+    assert body["daily"][0]["production"] == 2
+
+    options = client.get("/api/ui/dashboard/statistics/options")
+    assert options.status_code == 200
+    assert "TEST-01" in options.json()["devices"][0]["device_code"]
+
+
 def test_program_pull_is_compatibility_empty(client, bench):
     response = client.get("/api/program", params={"device_id": "D9", "product": "P1"})
     assert response.status_code == 200

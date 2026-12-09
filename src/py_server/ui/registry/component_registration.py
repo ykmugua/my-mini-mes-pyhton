@@ -9,9 +9,9 @@ import streamlit as st
 
 from .. import display
 
-from . import _common as master
+from . import master_data as master
 from . import registry_helpers as helpers
-from .constants import (
+from ..constants import (
     BLANK_TEMPLATE,
     COMPONENT_LIST_SECTION,
     CREATE_COMPONENT_BUTTON,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from py_server.ui.pages.registry_helpers import fill_missing_text_values
+from py_server.ui.registry.registry_helpers import fill_missing_text_values
 
 
 def test_fill_missing_values_keeps_user_input():

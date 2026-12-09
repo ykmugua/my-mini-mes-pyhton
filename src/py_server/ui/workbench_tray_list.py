@@ -11,12 +11,12 @@ from . import display
 
 from . import client
 from ..constants import is_missing_traycode
-from .pages.constants import BOUND_TRAY_SECTION, BOUND_TRAY_UNBIND_BUTTON
+from .constants import BOUND_TRAY_SECTION, BOUND_TRAY_UNBIND_BUTTON
 
 BOUND_TRAY_COLUMNS = ["载具号", "条码数量", "工件条码", "当前工序"]
-UNBIND_CLICK_KEY = "tag_page_unbind_click"
-UNBIND_TRAYS_KEY = "tag_page_unbind_trays"
-PENDING_UNBIND_KEY = "tag_page_pending_unbind"
+UNBIND_CLICK_KEY = "workbench_tray_unbind_click"
+UNBIND_TRAYS_KEY = "workbench_tray_unbind_trays"
+PENDING_UNBIND_KEY = "workbench_tray_pending_unbind"
 
 
 def _aggregate_trays(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -146,10 +146,10 @@ def _confirm_unbind(traycode: str) -> None:
     """确认后解除载具与全部工件的绑定。"""
     st.write(f"确定解绑载具 **{traycode}** 绑定的全部工件吗？")
     with st.container(horizontal=True, horizontal_alignment="left"):
-        if st.button("取消", key="tag_page_unbind_cancel"):
+        if st.button("取消", key="workbench_tray_unbind_cancel"):
             _clear_pending_unbind()
             st.rerun()
-        if st.button("确认解绑", type="primary", key="tag_page_unbind_confirm"):
+        if st.button("确认解绑", type="primary", key="workbench_tray_unbind_confirm"):
             try:
                 result = client.unbind_tray(
                     traycode=traycode,

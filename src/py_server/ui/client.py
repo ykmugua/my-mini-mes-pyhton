@@ -136,6 +136,42 @@ def dashboard_snapshot(device_filter: str | None = None) -> tuple[dict | None, s
     )
 
 
+def dashboard_statistics(
+    *,
+    monthly_start_year: int,
+    monthly_end_year: int,
+    daily_start_date: str,
+    daily_end_date: str,
+    hourly_date: str,
+    process_code: str | None = None,
+    component_code: str | None = None,
+    step_no: str | None = None,
+    device_code: str | None = None,
+) -> dict:
+    """读取监控统计页数据。"""
+    params = {
+        "monthly_start_year": monthly_start_year,
+        "monthly_end_year": monthly_end_year,
+        "daily_start_date": daily_start_date,
+        "daily_end_date": daily_end_date,
+        "hourly_date": hourly_date,
+    }
+    for key, value in (
+        ("process_code", process_code),
+        ("component_code", component_code),
+        ("step_no", step_no),
+        ("device_code", device_code),
+    ):
+        if value:
+            params[key] = value
+    return _request("GET", "/api/ui/dashboard/statistics", params=params)
+
+
+def dashboard_statistics_options() -> dict:
+    """读取监控统计页筛选选项。"""
+    return _request("GET", "/api/ui/dashboard/statistics/options")
+
+
 def station_summary(device_id: str) -> dict | None:
     """通过 HTTP 读取单设备看板汇总。"""
     return _request("GET", f"/api/ui/stations/{device_id}")
@@ -144,6 +180,11 @@ def station_summary(device_id: str) -> dict | None:
 def device_status(device_id: str) -> dict:
     """通过 HTTP 读取单设备看板卡片状态。"""
     return _request("GET", f"/api/ui/stations/{device_id}/status")
+
+
+def station_barcode_cards(device_id: str) -> list[dict]:
+    """通过 HTTP 读取单设备最新载具内的条码卡片。"""
+    return _request("GET", f"/api/ui/stations/{device_id}/barcodes")
 
 
 def dashboard_devices() -> list[dict]:
