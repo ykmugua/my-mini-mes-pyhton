@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from .... import services
+from ....services import operations as services
 from ....application.upload_test_result_v1 import (
     UploadConflictError,
     UploadValidationError,

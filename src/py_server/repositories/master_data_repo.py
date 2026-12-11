@@ -317,6 +317,35 @@ def create_program_for_publish(conn: Conn, program_code: str, program_name: str)
             deleted=0,
         ))
 
+
+def find_program_by_code(conn: Conn, program_code: str) -> dict[str, Any] | None:
+    """按程序号读取未删除的程序主数据。"""
+    row = conn.execute(
+        select(eg.programs).where(
+            eg.programs.c.program_code == program_code,
+            eg.programs.c.deleted == 0,
+        ).limit(1)
+    ).fetchone()
+    return None if row is None else _dict(row)
+
+
+def create_program_master(
+    conn: Conn,
+    program_code: str,
+    program_name: str,
+    *,
+    enabled: bool = True,
+    remark: str = "",
+) -> None:
+    """新增程序主数据。"""
+    conn.execute(eg.programs.insert().values(
+        program_code=program_code,
+        program_name=program_name,
+        enabled=1 if enabled else 0,
+        remark=remark,
+        deleted=0,
+    ))
+
 def upsert_program_version_for_publish(
     conn: Conn, program_code: str, program_version: str, *, sha256: str,
     manifest_hash: str, download_url: str, version_description: str = "",

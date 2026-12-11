@@ -20,7 +20,7 @@ from ..constants import (
     SAVE_COMPONENT_BUTTON,
 )
 
-from ._mock_program_data import enabled_steps, step_label
+from .program_options import enabled_steps, step_label
 
 PRODUCT_COLUMNS = [
     "组件号",

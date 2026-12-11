@@ -14,7 +14,7 @@ from .routers.common import interlock
 from .routers.device import control, program, test_result, workpiece_check_in
 from .routers.device import open_variables
 from .routers.ui import dashboard, dashboard_devices, master_data, product_query, users
-from ..services import ServiceError
+from ..services.common import ServiceError
 
 
 @asynccontextmanager

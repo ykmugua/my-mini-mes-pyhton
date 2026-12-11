@@ -16,7 +16,7 @@ from .constants import (
     SAVE_PROCESS_BUTTON,
 )
 from .registry import master_data as master
-from .registry._mock_program_data import enabled_steps
+from .registry.program_options import enabled_steps
 
 
 def _text(value: Any) -> str:

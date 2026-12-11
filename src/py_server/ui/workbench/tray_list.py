@@ -7,11 +7,9 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from . import display
-
-from . import client
-from ..constants import is_missing_traycode
-from .constants import BOUND_TRAY_SECTION, BOUND_TRAY_UNBIND_BUTTON
+from .. import display, client
+from ...constants import is_missing_traycode
+from ..constants import BOUND_TRAY_SECTION, BOUND_TRAY_UNBIND_BUTTON
 
 BOUND_TRAY_COLUMNS = ["载具号", "条码数量", "工件条码", "当前工序"]
 UNBIND_CLICK_KEY = "workbench_tray_unbind_click"

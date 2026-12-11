@@ -1,4 +1,4 @@
-"""程序注册页面的 session-state 占位数据与展示辅助函数。"""
+"""程序注册页面的 Session State 初始数据与展示辅助函数。"""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ import streamlit as st
 
 
 STATE_SCHEMA_VERSION = 10
-MOCK_LOG_TIME = datetime(2026, 11, 13, 9, 30, 0)
+SEED_LOG_TIME = datetime(2026, 11, 13, 9, 30, 0)
 
 
-def _mock_program_pulls(
+def _seed_program_pulls(
     programs: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """生成最近 30 条设备拉取记录，字段与正式页面保持一致。"""
@@ -28,14 +28,14 @@ def _mock_program_pulls(
                 "program_version": program["program_version"],
                 "sha256": program["sha256"],
                 "pulled_at": (
-                    MOCK_LOG_TIME - timedelta(minutes=index * 11)
+                    SEED_LOG_TIME - timedelta(minutes=index * 11)
                 ).strftime("%Y/%m/%d %H:%M:%S.") + "000",
             }
         )
     return records
 
 
-def _mock_program_status_logs(
+def _seed_program_status_logs(
     programs: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """生成最近 30 条设备状态上报记录，包含可信与异常场景。"""
@@ -63,7 +63,7 @@ def _mock_program_status_logs(
                 "trusted": trusted,
                 "reason": reason,
                 "reported_at": (
-                    MOCK_LOG_TIME - timedelta(minutes=index * 13 + 3)
+                    SEED_LOG_TIME - timedelta(minutes=index * 13 + 3)
                 ).strftime("%Y/%m/%d %H:%M:%S.") + "000",
             }
         )
@@ -261,8 +261,8 @@ def initial_program_state() -> dict[str, list[dict[str, Any]]]:
             {"process_code": "PROC-002", "step_no": "2", "program_name": "FUNC_TEST", "device_models": "DM-T02", "tray_models": "TM-B"},
             {"process_code": "PROC-002", "step_no": "3", "program_name": "FINAL_CHECK", "device_models": "DM-T03", "tray_models": "TM-B"},
         ],
-        "program_pulls": _mock_program_pulls(programs),
-        "program_status_logs": _mock_program_status_logs(programs),
+        "program_pulls": _seed_program_pulls(programs),
+        "program_status_logs": _seed_program_status_logs(programs),
     }
 
 
@@ -369,100 +369,3 @@ def initialize_program_state() -> None:
         if key not in st.session_state:
             st.session_state[key] = deepcopy(defaults[key])
     st.session_state["program_data_version"] = STATE_SCHEMA_VERSION
-
-
-def step_by_no(
-    steps: list[dict[str, Any]], step_no: int | str | None
-) -> dict[str, Any] | None:
-    """执行 step_by_no。"""
-    for step in steps:
-        if str(step["step_no"]) == str(step_no):
-            return step
-    return None
-
-
-def step_label(
-    steps: list[dict[str, Any]],
-    step_no: int | str | None,
-) -> str:
-    """执行 step_label。"""
-    step = step_by_no(steps, step_no)
-    if step is None:
-        return "未配置工序"
-    return f"{step['step_no']} - {step['step_name']}"
-
-
-def enabled_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """执行 enabled_steps。"""
-    return [step for step in steps if bool(step.get("enabled"))]
-
-
-def program_select_label(
-    program: dict[str, Any], steps: list[dict[str, Any]]
-) -> str:
-    """执行 program_select_label。"""
-    step = step_by_no(steps, program.get("step_no"))
-    step_name = str(step["step_name"]) if step else "未配置工序"
-    return (
-        f"{program['program_name']} ({program['program_version']}) - {step_name}"
-    )
-
-
-def program_component_count(
-    program_code: int | str, program_components: list[dict[str, Any]]
-) -> int:
-    """执行 program_component_count。"""
-    return sum(
-        1
-        for item in program_components
-        if str(item.get("program_id", item.get("program_code", ""))) == str(program_code)
-    )
-
-
-def program_type(component_count: int) -> str:
-    """执行 program_type。"""
-    if component_count == 0:
-        return "未关联"
-    if component_count == 1:
-        return "单型号"
-    return "多型号"
-
-
-def available_program_versions(
-    programs: list[dict[str, Any]],
-    program_versions: list[dict[str, Any]],
-) -> list[str]:
-    """执行 available_program_versions。"""
-    versions: list[str] = []
-    for item in program_versions:
-        version = str(item.get("program_version", "")).strip()
-        if version and version not in versions:
-            versions.append(version)
-    return versions
-
-
-def program_version_description(
-    programs: list[dict[str, Any]],
-    program_versions: list[dict[str, Any]],
-    program_code: int | str,
-    version: str,
-) -> str:
-    """执行 program_version_description。"""
-    for item in program_versions:
-        if (
-            str(item.get("program_id", item.get("program_code", ""))) == str(program_code)
-            and item["program_version"] == version
-        ):
-            return str(item.get("version_description", ""))
-    for program in programs:
-        if (
-            str(program.get("program_code", "")) == str(program_code)
-            and str(program.get("program_version", "")) == version
-        ):
-            return str(program.get("version_description", ""))
-    return ""
-
-
-def next_program_code(programs: list[dict[str, Any]]) -> int:
-    """执行 next_program_code。"""
-    return max((int(program["program_code"]) for program in programs), default=0) + 1

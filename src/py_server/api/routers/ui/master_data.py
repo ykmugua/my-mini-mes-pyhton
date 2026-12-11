@@ -33,7 +33,7 @@ def delete_program_version(version_id: int) -> dict:
     with with_conn() as conn:
         result = master_data_repo.delete_program_version_by_version_id(conn, version_id)
     if result is None:
-        from ....services import NotFoundError
+        from ....services.common import NotFoundError
 
         raise NotFoundError(f"程序版本 {version_id} 不存在")
     return result
@@ -55,7 +55,7 @@ def get_master_key(key: str) -> list[dict]:
         "process_step_resources": master_data_repo.list_process_step_resources,
     }
     if key not in getters:
-        from ....services import NotFoundError
+        from ....services.common import NotFoundError
 
         raise NotFoundError(f"未知主数据类型 {key}")
     return getters[key]()
@@ -86,7 +86,7 @@ def save_master_key(key: str, payload: MasterDataIn) -> dict:
         "process_step_resources": master_data_repo.replace_process_step_resources,
     }
     if key not in setters:
-        from ....services import NotFoundError
+        from ....services.common import NotFoundError
 
         raise NotFoundError(f"未知主数据类型 {key}")
     with with_conn() as conn:

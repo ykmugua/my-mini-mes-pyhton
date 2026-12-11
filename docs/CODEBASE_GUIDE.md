@@ -42,7 +42,7 @@ src/py_server/
 ├── constants.py          跨层业务常量
 ├── engine.py             SQLAlchemy Engine 与表定义
 ├── db.py                 时间工具与初始化入口
-├── services.py           兼容入口：输入校验 + 委托下层
+├── services/             业务服务包：按程序、联锁、看板、变量、工件、工位、流转拆分
 ├── seed.py               演示数据生成
 └── streamlit_app.py       Streamlit 页面入口
 ```
@@ -50,7 +50,7 @@ src/py_server/
 ### 分层依赖方向
 
 ```text
-ui ──HTTP──▶ api/routers ──▶ services ──▶ application ──▶ domain
+ui ──HTTP──▶ api/routers ──▶ services/* ──▶ application ──▶ domain
                                   │              │
                                   └──────────────┴──▶ repositories ──▶ engine.py ──▶ SQLite
 ```
@@ -138,17 +138,30 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 - 复杂查询委托给 `repositories/report_query_store.py`。
 - 快速搜索表达式由 `quick_search.py` 统一解析；表达式中的空格会被剔除，支持 `barcode=123`、`!=`、`&&`、`||` 和括号组合。
 - 快速搜索支持空值条件，例如 `barcode=""`；查询页的问号气泡说明常用表达式写法。
-- 业务操作委托给 `services.py`。
+- 业务操作委托给 `services/` 中对应业务子模块。
 
-### 5.3 业务入口层：`services.py`
+### 5.3 业务入口层：`services/`
 
-`services.py` 是对外业务入口，负责输入校验并委托下层。它主要负责：
+`services/` 是对外业务入口包，按业务责任拆分，负责输入校验并委托下层。它主要负责：
 
 - 输入清洗：`_clean_text()`、`_clean_sha256()`、`_clean_url()`；
 - 领域错误到 HTTP 错误的映射：`ServiceError`、`ValidationError`、`NotFoundError`、`ConflictError`；
 - 简单 CRUD 薄封装；
 - 复杂逻辑委托给 `application/`；
--工位入站检查：只根据 ProductFlow 当前状态判断占用，不再把 `workpieces` 中存在记录误判为占用。
+- 工位入站检查：只根据 ProductFlow 当前状态判断占用，不再把 `workpieces` 中存在记录误判为占用。
+
+子模块职责：
+
+| 模块 | 职责 |
+| --- | --- |
+| `common.py` | 服务异常、连接上下文、输入清洗 |
+| `programs.py` | 程序绑定、程序发布、程序状态与漂移 |
+| `operations.py` | 测试结果、联锁、锁定与上游规则 |
+| `dashboard.py` | 设备状态、看板汇总与统计查询 |
+| `variables.py` | 开放性变量用例 |
+| `workpieces.py` | 工件与产品流转查询 |
+| `workbench.py` | 工位配方与手动入站 |
+| `flows.py` | 解绑、下线和结束当前在制 |
 
 关键函数：
 
@@ -287,14 +300,16 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 #### 页面清单
 
-- `page_dashboard.py`：测试数据看板。
-- `page_workbench.py`：工位操作台（手动入站、入线状态、托盘解绑、产品解锁）。
-- `workbench_tray_list.py`：已绑定载具列表与解绑弹窗。
+- `ui/dashboard/`：测试数据看板页面、数据、样式、组件、设备页、工序页和生产总览。
+- `ui/dashboard/statistics_workspace.py`：生产总览及 6 个内部详情钻取视图（总生产、合格、不良、型号、设备、不良原因）。
+- `ui/workbench/`：工位操作台页面、状态、回调、入站、控制、在制列表与载具列表。
+- `ui/trace/`：生产追溯页面，按设备 → 测试单元 → 条码 → 检测记录钻取。
 - `page_product_query.py`：产品流转查询、测试报告查询、测试履历。
 - `page_variables.py`：开放性变量页面。
 - `registry/registration_hub.py`：统一注册入口，用标签页承载程序、工序、设备、载具、组件。
 - `page_process_config.py`：独立工艺配置页，支持工艺号修改、从模板新建、路线/资源维护。
-- `registry/program_registration.py`：程序注册，用切换按钮分离“新增程序”和“新增版本”，支持程序列表、版本历史和软删除。
+- `registry/program/`：程序注册页面、校验、历史、下载与删除回调、Session State 初始化。
+- `registry/program_options.py`：程序、工序和组件页面共享的展示选项。
 
 ---
 
@@ -347,7 +362,7 @@ Streamlit 默认用 `MES_UI_API_BASE=http://127.0.0.1:8000` 访问接口，避�
 
 ### 7.2 外观模式（Facade）
 
-`services.py` 是典型 Facade：调用者不需要知道 application/domain/repository 的细节，可通过 `services.report_test_result()`、`services.manual_inbound()` 等函数完成业务。
+`services/` 对外提供按业务分组的入口；API 路由优先直接导入对应子模块，测试和兼容调用仍可使用包级公开入口。
 
 ### 7.3 值对象（Value Object）
 
@@ -471,4 +486,4 @@ DELETE /api/ui/product/flow 或 /tray-flow
 - 页面 AppTest 冒烟；
 - 架构约束测试（domain 无框架依赖、UI 不直连数据库、注册页复用公共逻辑）。
 
-最近一次全量测试：`136 passed`。
+最近一次全量测试：`158 passed`。

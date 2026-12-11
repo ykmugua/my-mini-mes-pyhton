@@ -6,7 +6,7 @@ from datetime import date
 
 from fastapi import APIRouter
 
-from .... import services
+from ....services import dashboard as services
 
 router = APIRouter(tags=["dashboard"])
 

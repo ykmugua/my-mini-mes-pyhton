@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 from typing import Iterable
 
@@ -70,8 +71,35 @@ def _metrics(records: Iterable[dict]) -> dict:
     return {
         "production": production,
         "pass_count": pass_count,
+        "fail_count": production - pass_count,
         "yield_rate": round(pass_count / production * 100, 2) if production else 0.0,
     }
+
+
+def _fail_steps(row: dict) -> list[str]:
+    """把 fail_test_steps JSON 转成失败步骤列表。"""
+    value = row.get("fail_test_steps")
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item).strip()]
+    text = str(value or "").strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        return [text]
+    if isinstance(parsed, list):
+        return [str(item) for item in parsed if str(item).strip()]
+    return [str(parsed)] if str(parsed).strip() else []
+
+
+def _group_metrics(records: Iterable[dict], key_fn) -> dict:
+    groups: dict = {}
+    for row in records:
+        key = key_fn(row)
+        if key not in (None, ""):
+            groups.setdefault(key, []).append(row)
+    return {key: _metrics(rows) for key, rows in groups.items()}
 
 
 def _day_start(day: date) -> datetime:
@@ -224,8 +252,81 @@ def statistics_snapshot(
                 "today": _metrics(device_today),
                 "month": _metrics(device_month),
                 "cumulative": _metrics(device_all),
+                "daily": _series(device_range, lambda ts: ts.strftime("%m-%d")),
             }
         )
+
+    product_rows = []
+    for code in sorted(
+        {str(row.get("component_code") or "") for row in records if row.get("component_code")}
+    ):
+        product_all = _latest_per_barcode(
+            row for row in records if row.get("component_code") == code
+        )
+        product_range = [row for row in product_all if daily_start <= row["ts"] < daily_end]
+        product_rows.append(
+            {
+                "component_code": code,
+                "range": _metrics(product_range),
+                "today": _metrics(
+                    row for row in product_range if _day_start(today) <= row["ts"] < tomorrow_start
+                ),
+                "month": _metrics(
+                    row for row in product_range if month_start <= row["ts"] < tomorrow_start
+                ),
+                "cumulative": _metrics(product_all),
+                "daily": _series(product_range, lambda ts: ts.strftime("%m-%d")),
+                "devices": [
+                    {"device_code": device_code, **metrics}
+                    for device_code, metrics in _group_metrics(
+                        product_range, lambda row: str(row.get("device_code") or "")
+                    ).items()
+                ],
+            }
+        )
+
+    failure_counts: dict[str, int] = {}
+    failure_records = []
+    for row in daily_records:
+        if str(row.get("result") or "") != RESULT_PASS:
+            steps = _fail_steps(row) or ["未记录失败步骤"]
+            for step in steps:
+                failure_counts[step] = failure_counts.get(step, 0) + 1
+            failure_records.append(
+                {
+                    "time": row["ts"].strftime("%Y/%m/%d %H:%M:%S"),
+                    "device_code": str(row.get("device_code") or ""),
+                    "device_name": device_names.get(str(row.get("device_code") or ""), ""),
+                    "component_code": str(row.get("component_code") or ""),
+                    "barcode": str(row.get("barcode") or ""),
+                    "test_item": "、".join(steps),
+                    "test_record_id": int(row.get("id") or 0),
+                }
+            )
+
+    production_rows = []
+    for key, metrics in _group_metrics(
+        daily_records,
+        lambda row: (str(row.get("device_code") or ""), str(row.get("component_code") or "")),
+    ).items():
+        device_code, component_code = key
+        production_rows.append(
+            {
+                "device_code": device_code,
+                "device_name": device_names.get(device_code, device_code),
+                "component_code": component_code,
+                **metrics,
+            }
+        )
+    production_rows.sort(key=lambda row: (-int(row["production"]), row["device_code"], row["component_code"]))
+    failure_by_device = [
+        {"device_code": code, **metrics}
+        for code, metrics in _group_metrics(
+            (row for row in daily_records if str(row.get("result") or "") != RESULT_PASS),
+            lambda row: str(row.get("device_code") or ""),
+        ).items()
+    ]
+    failure_by_device.sort(key=lambda row: (-int(row["fail_count"]), row["device_code"]))
 
     return {
         "line_name": "当前产线",
@@ -242,8 +343,17 @@ def statistics_snapshot(
         },
         "target_yield": TARGET_YIELD,
         "kpis": kpis,
+        "range_metrics": _metrics(daily_records),
         "monthly": _series(monthly_records, lambda ts: ts.strftime("%Y-%m")),
         "daily": _series(daily_records, lambda ts: ts.strftime("%m-%d")),
         "hourly": _series(hourly_records, lambda ts: ts.strftime("%H:00")),
         "devices": detail_rows,
+        "products": product_rows,
+        "failures": [
+            {"reason": reason, "count": count}
+            for reason, count in sorted(failure_counts.items(), key=lambda item: (-item[1], item[0]))
+        ],
+        "failure_records": failure_records,
+        "failure_by_device": failure_by_device,
+        "production_rows": production_rows,
     }

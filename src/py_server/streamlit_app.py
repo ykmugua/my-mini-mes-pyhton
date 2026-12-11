@@ -6,11 +6,12 @@ import streamlit as st
 
 from py_server.ui import common
 from py_server.ui import page_process_config
-from py_server.ui.page_dashboard import render as render_dashboard
+from py_server.ui.dashboard import render as render_dashboard
 from py_server.ui.page_product_query import render as render_product_query
 from py_server.ui.page_variables import render as render_variables
-from py_server.ui.page_workbench import render as render_workbench
+from py_server.ui.workbench import render as render_workbench
 from py_server.ui.registry import registration_hub
+from py_server.ui.trace import render as render_trace
 
 st.set_page_config(
     page_title="产线MES管理系统",
@@ -32,6 +33,7 @@ navigation = st.navigation(
             default=True,
         ),
         st.Page(render_workbench, title="工位操作台", icon="🛠️", url_path="workbench"),
+        st.Page(render_trace, title="生产追溯", icon="🔗", url_path="trace"),
         st.Page(
             render_product_query, title="产品查询", icon="🔎", url_path="product_query"
         ),

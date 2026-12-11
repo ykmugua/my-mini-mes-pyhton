@@ -11,6 +11,11 @@ SRC = ROOT / "src" / "py_server"
 FORBIDDEN = {"sqlalchemy", "fastapi", "streamlit", "sqlite3"}
 
 
+def _dashboard_text() -> str:
+    root = SRC / "ui" / "dashboard"
+    return "\n".join(path.read_text(encoding="utf-8") for path in sorted(root.glob("*.py")))
+
+
 def test_domain_has_no_framework_imports():
     for path in (SRC / "domain").rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -51,7 +56,7 @@ def test_ui_pages_only_import_client():
 
 def test_dashboard_config_static():
     """新看板静态配置：station_summary 查询、状态色、自动刷新。"""
-    text = (SRC / "ui" / "page_dashboard.py").read_text(encoding="utf-8")
+    text = _dashboard_text()
     assert 'status_refresh_interval = "1s"' in text
     assert 'step_refresh_interval = "5s"' in text
     assert "DEFAULT_COLS = 6" in text
@@ -74,22 +79,54 @@ def test_dashboard_config_static():
 
 def test_dashboard_order_sort_uses_stable_component_and_no_immediate_rerun():
     """拖拽排序保存后不得重建整页，避免卡片闪烁。"""
-    text = (SRC / "ui" / "page_dashboard.py").read_text(encoding="utf-8")
+    text = (SRC / "ui" / "dashboard" / "device.py").read_text(encoding="utf-8")
     start = text.index("def _render_display_order")
     section = text[start : text.index("def _render_cards_fragment", start)]
     assert 'key="dashboard_device_order_sort"' in section
     assert "st.rerun()" not in section
 
 
-def test_dashboard_monitor_and_display_settings_are_merged():
-    """监控设备管理和显示设置共用一个折叠区，旧时间查询已移除。"""
-    text = (SRC / "ui" / "page_dashboard.py").read_text(encoding="utf-8")
-    assert "with st.expander(MONITOR_SETTINGS_SECTION" in text
-    assert "_render_display_order(all_config)" in text
-    assert "stat_time_query" not in text
-    start = text.index("def _render_display_order")
-    section = text[start : text.index("def _render_cards_fragment", start)]
+def test_dashboard_display_settings_live_in_device_page():
+    """监控设备管理留在顶部，排序和卡片数移入设备页。"""
+    page_text = (SRC / "ui" / "dashboard" / "page.py").read_text(encoding="utf-8")
+    device_text = (SRC / "ui" / "dashboard" / "device.py").read_text(encoding="utf-8")
+    statistics_text = (SRC / "ui" / "dashboard" / "statistics.py").read_text(encoding="utf-8")
+    styles_text = (SRC / "ui" / "dashboard" / "styles.py").read_text(encoding="utf-8")
+    assert 'with st.expander("监控设备管理"' in device_text
+    assert "with tab_device:" in page_text
+    tabs_at = page_text.index("st.tabs(")
+    tabs_call = page_text[tabs_at:page_text.index("_render_fullscreen_overlay()", tabs_at)]
+    assert 'on_change="rerun"' not in tabs_call
+    assert ".open" not in tabs_call
+    device_tab = page_text[page_text.index("with tab_device:"):page_text.index("with tab_step:")]
+    assert "_render_display_order(devices)" in device_tab
+    assert "_render_step_fragment()" in page_text
+    assert "render_statistics()" in page_text
+    step_section = statistics_text
+    assert "统计区间" not in step_section
+    assert "_range_caption" not in statistics_text
+    assert "stat_time_query" not in page_text
+    start = device_text.index("def _render_display_order")
+    section = device_text[start : device_text.index("def _render_cards_fragment", start)]
     assert "st.expander(" not in section
+    assert 'st.markdown("**显示设置**")' not in section
+    assert "st.columns(" not in section
+    assert "horizontal=True" in section
+    assert "wrap=False" in section
+    assert 'width="stretch"' in section
+    assert "width=176" in section
+    assert section.count('gap="xxsmall"') == 2
+    assert 'st.caption("调整顺序")' in section
+    assert 'st.caption("每行卡片数")' in section
+    assert 'st.caption("全屏")' not in section
+    assert 'label_visibility="collapsed"' in section
+    assert 'width="stretch"' in section
+    assert "st.html(_page_fullscreen_html(), unsafe_allow_javascript=True)" not in section
+    overlay_at = page_text.index("_render_fullscreen_overlay()", page_text.index("st.tabs("))
+    device_tab_at = page_text.index("with tab_device:", overlay_at)
+    assert overlay_at < device_tab_at
+    assert "st-key-dashboard_fullscreen_overlay" in styles_text
+    assert "width:80px; min-width:80px; height:32px" in styles_text
 
 
 def test_dashboard_devices_table_fields():
@@ -142,3 +179,35 @@ def test_registry_pages_share_common_helpers():
         text = (SRC / "ui" / "registry" / page).read_text(encoding="utf-8")
         assert "registry_helpers" in text, page
         assert "from ..constants import" in text, page
+    program_page = (SRC / "ui" / "registry" / "program" / "page.py").read_text(encoding="utf-8")
+    assert "registry_helpers" in program_page
+    assert "constants import" in program_page
+
+
+def test_service_package_is_split_by_responsibility():
+    """服务层按业务责任拆分，不再堆在单个 services.py。"""
+    assert not (SRC / "services.py").exists()
+    services = SRC / "services"
+    assert (services / "__init__.py").exists()
+    for name in ("common", "programs", "operations", "dashboard", "variables", "workpieces", "workbench", "flows"):
+        assert (services / f"{name}.py").exists(), name
+
+
+def test_large_ui_pages_live_in_packages_without_alias_files():
+    """大页面直接由子包承载，不再保留重复别名文件。"""
+    for alias, package in (
+        ("ui/page_dashboard.py", "ui/dashboard"),
+        ("ui/page_workbench.py", "ui/workbench"),
+        ("ui/registry/program_registration.py", "ui/registry/program"),
+    ):
+        assert not (SRC / alias).exists(), alias
+        assert (SRC / package / "__init__.py").exists(), package
+
+
+def test_program_state_and_options_are_in_expected_modules():
+    """程序状态与共享选项分别位于程序子包和注册公共模块。"""
+    registry = SRC / "ui" / "registry"
+    assert not (registry / "_mock_program_data.py").exists()
+    assert not (registry / "program_state.py").exists()
+    assert (registry / "program" / "state.py").exists()
+    assert (registry / "program_options.py").exists()

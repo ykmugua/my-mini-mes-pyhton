@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, File, Form, Query, UploadFile
 
-from .... import config, db, services
+from .... import config, db
+from ....services import programs as services
 from ....repositories.program_files import resolve_download
 from ...schemas import BindingsIn, ProgramStatusIn
 from fastapi.responses import FileResponse
@@ -23,7 +24,7 @@ def download_program_file(filename: str) -> FileResponse:
     """执行 download_program_file。"""
     target = resolve_download(filename)
     if target is None:
-        from ....services import NotFoundError
+        from ....services.common import NotFoundError
 
         raise NotFoundError("程序文件不存在")
     return FileResponse(target, filename=target.name)

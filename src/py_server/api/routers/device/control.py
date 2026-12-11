@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from .... import services
+from ....services import dashboard as services
 from ...schemas import DeviceHeartbeatIn, DeviceTestStartIn
 
 router = APIRouter(tags=["device"])

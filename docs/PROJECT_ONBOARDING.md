@@ -32,7 +32,7 @@
 - `repositories/` 是唯一允许写 SQL 的地方；
 - `domain/` 只放少量纯业务规则：程序可信、联锁放行、工件状态机；
 - `application/` 编排多步骤业务用例；
-- `services.py` 是对外业务入口和输入校验层。
+- `services/` 是对外业务入口包和输入校验层。
 
 新增卡控规则时不要默认塞进 `domain`：请求头校验放 API/schema，查注册/查次数/查占用放 services/application，幂等和查重放 application/repositories/数据库约束，纯业务状态机或稳定策略才考虑放 `domain`。
 
@@ -160,11 +160,11 @@
 
 ---
 
-### 第 5 步：看门面层 `services.py`
+### 第 5 步：看门面层 `services/`
 
 目标：
 
-`services.py` 是上层调用业务能力的入口。它不是最核心规则所在，但所有 API/用例都从这里进出。
+`services/` 是上层调用业务能力的入口包。它不是最核心规则所在，但所有 API/用例都从这里进出。
 
 重点函数分组：
 
@@ -253,8 +253,8 @@
 
 1. `ui/client.py`
 2. `ui/common.py`
-3. `page_dashboard.py`
-4. `page_workbench.py`
+3. `dashboard/`
+4. `workbench/`
 5. `page_product_query.py`
 6. `page_variables.py`
 7. `registry/registration_hub.py`
@@ -272,9 +272,12 @@
 | --- | --- |
 | `ui/client.py` | 唯一 HTTP 客户端；所有请求从这里发出 |
 | `ui/common.py` | 侧边栏、权限、错误提示、operator |
-| `workbench_tray_list.py` | 当前已绑定载具列表与行内解绑按钮 |
-| `page_dashboard.py` | 测试数据看板；卡片数据从 统一库 data/mes.db 统计，状态从 station 接口来 |
-| `page_workbench.py` | 工位操作台：入站、当前托盘、解绑、产品解锁 |
+| `workbench/tray_list.py` | 当前已绑定载具列表与行内解绑按钮 |
+| `dashboard/` | 测试数据看板入口、数据、样式、组件、设备页、统计页 |
+| `dashboard/statistics_workspace.py` | 生产总览与 6 个内部详情视图 |
+| `workbench/` | 工位操作台入口、状态、回调、入站、控制、在制列表 |
+| `trace/` | 生产追溯：设备 → 测试单元 → 条码 → 检测记录 |
+| `registry/program/` | 程序注册页面、校验、历史、下载与删除回调 |
 | `page_product_query.py` | 产品流转查询与测试报告查询 |
 | `registry/registration_hub.py` | 注册配置总入口 |
 | `page_process_config.py` | 工艺配置 |

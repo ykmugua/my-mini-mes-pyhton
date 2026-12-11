@@ -42,7 +42,7 @@ def test_station_barcode_cards_follow_latest_workpiece_tray(client, monkeypatch)
     from py_server.repositories import active_product_repo
 
     monkeypatch.setattr(
-        services.station_repo,
+        services.dashboard.station_repo,
         "get_by_device",
         lambda device_id: {"device_id": device_id, "barcode": "B5"},
     )
@@ -149,6 +149,11 @@ def test_dashboard_statistics_use_final_reports_per_barcode(client, seeded_maste
     assert body["kpis"]["today"]["production"] == 2
     assert body["kpis"]["today"]["yield_rate"] == 50.0
     assert body["daily"][0]["production"] == 2
+    assert body["range_metrics"]["production"] == 2
+    assert body["products"]
+    assert body["production_rows"]
+    assert body["failures"]
+    assert body["failure_records"]
 
     options = client.get("/api/ui/dashboard/statistics/options")
     assert options.status_code == 200

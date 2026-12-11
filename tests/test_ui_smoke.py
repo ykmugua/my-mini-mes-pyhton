@@ -26,7 +26,7 @@ def _run(page_file: str | Path) -> AppTest:
 
 
 def test_program_version_bump_generation():
-    from py_server.ui.registry.program_registration import _increment_program_version
+    from py_server.ui.registry.program.helpers import _increment_program_version
 
     assert _increment_program_version(["v1.2.3"], "MAJOR") == "v2.0.0"
     assert _increment_program_version(["v1.2.3"], "MINOR") == "v1.3.0"
@@ -36,7 +36,7 @@ def test_program_version_bump_generation():
 
 
 def test_program_download_link_uses_browser_host_and_api_port():
-    from py_server.ui.registry.program_registration import _download_href_with_headers
+    from py_server.ui.registry.program.helpers import _download_href_with_headers
 
     url = "http://172.130.64.122:8000/programs/TEST-MAX_v0.0.1.7z"
     href = _download_href_with_headers(url, {"Host": "localhost:8501"})
@@ -66,6 +66,12 @@ def test_program_registration_page_renders(seeded):
     assert not at.exception, [str(item.value) for item in at.exception]
 
 
+def test_trace_page_renders(seeded):
+    """生产追溯页面可独立渲染。"""
+    at = _run(UI_DIR / "trace_app.py")
+    assert at.title[0].value == "生产追溯"
+
+
 def test_dashboard_metrics_and_untrusted_warning(seeded):
     """新看板：读 Redis 配置渲染设备卡片；无数据时显示禁用样式。"""
     at = _run(UI_DIR / "dashboard_app.py")
@@ -87,7 +93,8 @@ def test_dashboard_card_view_selector_has_four_views(seeded):
     control = controls[0]
     assert control.value == "监控"
     assert control.options == ["监控", "统计", "失败详情", "设备控制"]
-    assert not at.get("plotly_chart")
+    # 三个页签均在前端常驻，统计页图表不依赖页签切换时触发整页 rerun。
+    assert len(at.get("plotly_chart")) >= 3
 
     at.get("segmented_control")[0].set_value("统计").run()
     assert not at.exception, [str(item.value) for item in at.exception]
@@ -102,7 +109,7 @@ def test_dashboard_card_view_selector_has_four_views(seeded):
 
 def test_dashboard_barcode_columns_follow_flow_card_width():
     """每行流式卡片越少，条码区可用列数越多。"""
-    from py_server.ui.page_dashboard import _barcode_columns_for_flow_columns
+    from py_server.ui.dashboard.components import _barcode_columns_for_flow_columns
 
     assert _barcode_columns_for_flow_columns(6) == 1
     assert _barcode_columns_for_flow_columns(3) == 2
@@ -112,7 +119,7 @@ def test_dashboard_barcode_columns_follow_flow_card_width():
 
 def test_dashboard_barcode_frame_wraps_status_and_barcode():
     """条码外框完整包住位置、状态、计时和条码。"""
-    from py_server.ui.page_dashboard import _product_card_html
+    from py_server.ui.dashboard.components import _product_card_html
 
     html = _product_card_html(
         "A01",
@@ -132,7 +139,7 @@ def test_dashboard_barcode_frame_wraps_status_and_barcode():
 
 def test_dashboard_page_has_fullscreen_control():
     """设备页提供整页全屏与失败提示。"""
-    from py_server.ui.page_dashboard import _page_fullscreen_html
+    from py_server.ui.dashboard.styles import _page_fullscreen_html
 
     html = _page_fullscreen_html()
     assert "dashboard-page-fullscreen-btn" in html
@@ -145,7 +152,7 @@ def test_dashboard_page_has_fullscreen_control():
 
 def test_dashboard_statistics_use_bar_chart():
     """设备统计视图使用横向条形图。"""
-    from py_server.ui.page_dashboard import _chart
+    from py_server.ui.dashboard.components import _chart
 
     fig = _chart({"total": 10, "first_pass": 6, "retest_pass": 2, "fail": 2})
     assert fig.data[0].type == "bar"
@@ -154,7 +161,7 @@ def test_dashboard_statistics_use_bar_chart():
 
 def test_dashboard_statistics_empty_range_still_renders_bar_chart():
     """统计区间无数据时仍返回条形图结构。"""
-    from py_server.ui.page_dashboard import _chart
+    from py_server.ui.dashboard.components import _chart
 
     fig = _chart({"total": 0, "first_pass": 0, "retest_pass": 0, "fail": 0})
     assert fig.data[0].type == "bar"
@@ -163,7 +170,7 @@ def test_dashboard_statistics_empty_range_still_renders_bar_chart():
 
 def test_dashboard_statistics_trend_chart_has_production_and_yield():
     """统计页趋势图使用产量柱状图和良率折线图。"""
-    from py_server.ui.page_dashboard import _trend_chart
+    from py_server.ui.dashboard.components import _trend_chart
 
     fig = _trend_chart(
         [{"label": "12-09", "production": 10, "yield_rate": 90.0}],

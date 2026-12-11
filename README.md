@@ -69,11 +69,23 @@ my-mini-mes-pyhton/
 │  ├─ application/          # 多步业务用例：上报、解锁、入站、程序状态
 │  ├─ domain/               # 纯业务规则：可信性、联锁、工件状态
 │  ├─ repositories/         # SQL 与数据库访问；active_product_repo 维护当前在制表
-│  ├─ ui/                   # Streamlit 页面、HTTP client、公共组件
+│  ├─ ui/                   # Streamlit HTTP client、公共组件与页面包
+│  │  ├─ dashboard/         # 测试数据看板、生产总览与 6 个详情视图
+│  │  ├─ workbench/         # 工位操作台：入站、控制、在制与载具列表
+│  │  ├─ trace/             # 生产追溯：设备 → 测试单元 → 条码 → 检测记录
+│  │  └─ registry/          # 注册配置；program/ 承载程序注册实现
 │  ├─ config.py             # 配置与路径
 │  ├─ engine.py             # SQLAlchemy Engine 与表定义
 │  ├─ db.py                 # 时间工具与初始化入口
-│  ├─ services.py           # 业务入口与输入校验
+│  ├─ services/             # 业务入口包
+│  │  ├─ common.py          # 异常、连接与输入清洗
+│  │  ├─ programs.py        # 程序与版本
+│  │  ├─ operations.py      # 测试、联锁与锁定
+│  │  ├─ dashboard.py       # 设备状态与看板
+│  │  ├─ variables.py       # 开放变量
+│  │  ├─ workpieces.py      # 工件与产品查询
+│  │  ├─ workbench.py       # 工位配方与入站
+│  │  └─ flows.py           # 解绑、下线与结束在制
 │  ├─ seed.py               # 演示数据初始化
 │  └─ streamlit_app.py      # Streamlit 页面入口
 ├─ data/                    # 运行期数据，已 gitignore

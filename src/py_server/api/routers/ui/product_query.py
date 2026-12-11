@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query
 
 from .... import services
 from ....repositories import active_product_repo, master_data_repo, product_flow_store, report_query_store
-from ....services import NotFoundError
+from ....services.common import NotFoundError
 from ...schemas_workbench import WorkpieceDownlineIn
 from ...schemas import WorkbenchInboundIn, WorkbenchTrayUnbindIn
 

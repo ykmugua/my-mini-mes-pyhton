@@ -1,3 +1,3 @@
-from py_server.ui.page_workbench import render
+from py_server.ui.workbench import render
 
 render()

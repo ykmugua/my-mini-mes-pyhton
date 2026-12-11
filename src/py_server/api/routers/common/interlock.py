@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from .... import services
+from ....services import operations as services
 from ...schemas import UnlockIn, UpstreamRulesIn
 
 router = APIRouter(tags=["interlock"])
