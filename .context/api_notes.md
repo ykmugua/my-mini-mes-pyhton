@@ -59,3 +59,7 @@ step_no/from_step/to_step 语义补全：test_records.step_no 优先取当前在
 - `GET /api/program` 返回 `manifest_hash`，不再返回 `manifest_url`。
 
 - 程序注册页下载链接点击后应访问 FastAPI 的 `/programs/{filename}`，不是 Streamlit 8501；设备端 `/api/program` 仍返回完整绝对下载地址。
+
+- 2026-12-11 起 API 路由直接导入服务子模块：联锁/测试使用 `services.operations`，设备控制/看板使用 `services.dashboard`，程序使用 `services.programs`，业务异常从 `services.common` 导入。全量测试 157 passed。
+
+- `/api/ui/dashboard/statistics` 新增字段：`range_metrics`、`products`、`failures`、`failure_records`、`failure_by_device`、`production_rows`；`devices[*].daily` 与 `products[*].daily` 提供子维度每日趋势。全量测试 158 passed。

@@ -838,3 +838,20 @@
 - `master_data_repo.list_program_masters()` 用于注册页/总快照读取程序主数据，不依赖是否存在程序版本；`list_programs()` 保留给需要程序+版本合并视图的调用。
 
 - 历史版本查询链路：程序列表选中项的 `program_id` → 过滤 `program_versions.program_id`。旧数据迁移在 `db.init_db()` 中通过 `schema_migration_repo.ensure_program_fields()` 执行。
+
+## 79. 2026-12-11 代码结构整理
+
+- 服务层由单体 `services.py` 拆为 `services/` 包：`common.py` 负责异常/连接/清洗，其余模块按程序、测试联锁、看板、变量、工件查询、工位和流转分组。
+- API 路由优先直接导入对应服务子模块；测试和历史公共调用可继续使用 `services/__init__.py` 的公开聚合入口。
+- Streamlit 页面不再保留重复别名文件。大页面直接由 `ui/dashboard/`、`ui/workbench/`、`ui/registry/program/` 承载，入口函数分别为各包 `__init__.py` 导出的 `render` 或 `render_page`。
+- 仅服务单一页面的组件放入对应子包，例如工位载具列表位于 `ui/workbench/tray_list.py`。
+- 跨页面共享的程序/工序/组件展示逻辑位于 `ui/registry/program_options.py`；程序 Session State 初始化位于 `ui/registry/program/state.py`。
+- 程序主数据查询与创建代码归入 `repositories/master_data_repo.py`，服务层不直接使用 SQLAlchemy 表对象。
+
+## 80. 2026-12-11 生产总览与追溯页面
+
+- `ui/dashboard/statistics_workspace.py` 承载生产总览与 6 个内部详情视图，详情不增加左侧导航层级。
+- 所有详情复用日期、工艺、产品型号、工序、设备筛选；返回总览通过 Session State 内部视图切换。
+- `ui/trace/page.py` 是独立导航页，链路为设备 → `test_records.unit_no` → `barcode` → `test_records` → `test_record_details`。
+- `dashboard_statistics_repo.statistics_snapshot()` 新增 `range_metrics`、`products`、`failures`、`failure_records`、`failure_by_device`、`production_rows`，并为设备/型号提供 daily 趋势。
+- 生产数按最终报告条码去重；不良原因按 `fail_test_steps` 中的失败步骤计数，一个条码可贡献多个原因。

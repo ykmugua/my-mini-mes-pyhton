@@ -351,3 +351,9 @@ flow_product_route_logs 托盘字段已存在；问题是 append_route_log 未�
 - `program_versions.program_id` 的值必须等于 `programs.program_code`，不是 `programs.id`。旧库可能残留 `program_id='1'` 这类旧主键值，导致按程序号筛历史版本为空。迁移逻辑会把不匹配 program_code 但能匹配 programs.id 的旧值改写为 program_code。
 
 - Streamlit 页面重构时，如果移除了某个 ButtonColumn（例如程序列表的下载按钮），必须同步删除该按钮的 pending state 判断和弹窗调用；否则会在 rerun 时触发 `UnboundLocalError: cannot access local variable 'pending_download'`。
+
+## 23. 2026-12-11 模块拆分别名与相对导入
+
+- 大文件移入更深一层子包后，所有相对导入级别必须增加一层。例如 `ui.workbench_tray_list` 的 `from . import display` 移到 `ui.workbench.tray_list` 时必须改成 `from .. import display`。
+- 不再保留 `page_dashboard.py`、`page_workbench.py`、`program_registration.py` 别名入口；导航与 AppTest 必须直接导入子包，避免出现“文件已拆但调用仍走旧壳”的双路径。
+- 架构测试会检查旧别名文件不存在、服务子模块存在，以及程序状态/共享选项位于 `program/state.py` 与 `registry/program_options.py`。
